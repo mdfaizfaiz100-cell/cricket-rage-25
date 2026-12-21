@@ -1,0 +1,587 @@
+// Main Menu & All Mode Selection Screens (Play Now, Career, Tournament, Practice, Rage, Settings, Profile)
+
+import { TEAMS, VENUES, CAREER_LEVELS, RAGE_CHALLENGES } from '../data/constants.js';
+import { persistSave, resetSave } from '../data/storage.js';
+
+export class MenuUI {
+  constructor(rootEl, app) {
+    this.root = rootEl;
+    this.app = app;
+    this.activeModal = null;
+  }
+
+  hide() {
+    this.root.classList.add('hidden');
+  }
+
+  showHome() {
+    this.activeModal = null;
+    this.root.classList.remove('hidden');
+    const save = this.app.save;
+    const initials = (save.profile.name || 'CS').slice(0, 2).toUpperCase();
+    const totalStars = Object.values(save.career.stars || {}).reduce((a, b) => a + b, 0);
+    const rageDone = Object.values(save.rage.completed || {}).filter(Boolean).length;
+
+    this.root.innerHTML = `
+      <div class="menu-backdrop">
+        <div class="menu-topbar">
+          <button class="profile-pill" id="btn-profile">
+            <div class="avatar-circle">${initials}</div>
+            <div class="profile-meta">
+              <strong>${escapeHtml(save.profile.name)}</strong>
+              <span>LVL ${save.profile.level} · ${save.profile.hand === 'L' ? 'LHB' : 'RHB'} · ★ ${totalStars}/15</span>
+            </div>
+          </button>
+          <div class="top-actions">
+            <div class="currency-badge">🪙 ${save.profile.coins}</div>
+            <button class="icon-btn" id="btn-settings">⚙ Settings</button>
+          </div>
+        </div>
+
+        <div class="menu-hero">
+          <div class="brand-eyebrow">⚡ WORLD SERIES 3D EDITION</div>
+          <h1 class="brand-title">CRICKET<br/><span>RAGE 25</span></h1>
+          <p class="brand-sub">Classic mobile arcade cricket reborn in 3D. Time every drive, unleash monster sixes, bowl lethal yorkers, and conquer all 5 Career Arenas.</p>
+
+          <div class="menu-grid">
+            <button class="mode-btn primary" id="btn-play-now">
+              <strong>Play Now</strong>
+              <span>Quick Match · 2, 5 or 10 Overs · Day / Dusk / Night</span>
+            </button>
+            <button class="mode-btn" id="btn-career">
+              <strong>Career Mode</strong>
+              <span>5 Arenas · Level ${save.career.unlockedLevel}/5 Unlocked</span>
+            </button>
+            <button class="mode-btn" id="btn-tournament">
+              <strong>Tournament</strong>
+              <span>4-Team Knockout Cup · 🏆 ${save.tournament.trophiesWon || 0}</span>
+            </button>
+            <button class="mode-btn" id="btn-practice">
+              <strong>Practice Nets</strong>
+              <span>Free Batting & Bowling Drills</span>
+            </button>
+            <button class="mode-btn rage" id="btn-rage">
+              <strong>Rage Challenge</strong>
+              <span>7 Brutal Scenarios · ${rageDone}/7 Cleared</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="menu-footer">
+          <div>
+            PC: <span class="key-chip">←/→</span> Move · <span class="key-chip">Mouse</span> Aim · <span class="key-chip">SPACE</span> Swing / Bowl · <span class="key-chip">SHIFT</span> Loft · <span class="key-chip">R</span> Run
+          </div>
+          <div>Original 3D Engine · Mobile Touch Ready</div>
+        </div>
+      </div>
+    `;
+
+    this._bind('#btn-play-now', () => this.showQuickMatch());
+    this._bind('#btn-career', () => this.showCareer());
+    this._bind('#btn-tournament', () => this.showTournament());
+    this._bind('#btn-practice', () => this.showPractice());
+    this._bind('#btn-rage', () => this.showRage());
+    this._bind('#btn-settings', () => this.showSettings());
+    this._bind('#btn-profile', () => this.showProfile());
+  }
+
+  showQuickMatch() {
+    const save = this.app.save;
+    let userTeamId = save.profile.favoriteTeam || TEAMS[0].id;
+    let oppTeamId = TEAMS.find((t) => t.id !== userTeamId)?.id || TEAMS[1].id;
+    let overs = 2;
+    let timeOfDay = save.settings.timeOfDay || 'night';
+    let venueId = 'world';
+
+    const render = () => {
+      this.root.innerHTML = `
+        <div class="modal-overlay">
+          <div class="panel-card narrow">
+            <div class="panel-header">
+              <h2>Quick Match Setup</h2>
+              <button class="close-btn" id="btn-close">✕</button>
+            </div>
+            <div class="form-grid">
+              <div class="field-group">
+                <label>Your Team</label>
+                <select id="qm-user-team">
+                  ${TEAMS.map((t) => `<option value="${t.id}" ${t.id === userTeamId ? 'selected' : ''}>${t.name} (${t.rating})</option>`).join('')}
+                </select>
+              </div>
+              <div class="field-group">
+                <label>Opponent</label>
+                <select id="qm-opp-team">
+                  ${TEAMS.map((t) => `<option value="${t.id}" ${t.id === oppTeamId ? 'selected' : ''}>${t.name} (${t.rating})</option>`).join('')}
+                </select>
+              </div>
+              <div class="field-group">
+                <label>Venue</label>
+                <select id="qm-venue">
+                  ${Object.values(VENUES).map((v) => `<option value="${v.id}" ${v.id === venueId ? 'selected' : ''}>${v.name}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field-group">
+                <label>Time of Day</label>
+                <select id="qm-time">
+                  <option value="day" ${timeOfDay === 'day' ? 'selected' : ''}>Day (Sunlit)</option>
+                  <option value="dusk" ${timeOfDay === 'dusk' ? 'selected' : ''}>Dusk (Sunset)</option>
+                  <option value="night" ${timeOfDay === 'night' ? 'selected' : ''}>Night (Floodlights)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-group">
+              <label>Match Length (Overs)</label>
+              <div class="pill-row">
+                ${[2, 5, 10].map((o) => `<button class="chip-btn ${o === overs ? 'active' : ''}" data-overs="${o}">${o} Overs</button>`).join('')}
+              </div>
+            </div>
+            <button class="btn-primary" id="qm-toss">Proceed to Coin Toss</button>
+          </div>
+        </div>
+      `;
+
+      this._bind('#btn-close', () => this.showHome());
+      this.root.querySelector('#qm-user-team').onchange = (e) => {
+        userTeamId = e.target.value;
+        if (oppTeamId === userTeamId) oppTeamId = TEAMS.find((t) => t.id !== userTeamId).id;
+        render();
+      };
+      this.root.querySelector('#qm-opp-team').onchange = (e) => { oppTeamId = e.target.value; };
+      this.root.querySelector('#qm-venue').onchange = (e) => { venueId = e.target.value; };
+      this.root.querySelector('#qm-time').onchange = (e) => { timeOfDay = e.target.value; };
+      this.root.querySelectorAll('[data-overs]').forEach((b) => {
+        b.onclick = () => { overs = Number(b.dataset.overs); render(); };
+      });
+      this._bind('#qm-toss', () => {
+        this.app.sound.playUI('select');
+        this.app.showCoinToss({
+          mode: 'quick',
+          userTeamId,
+          oppTeamId,
+          overs,
+          venueId,
+          timeOfDay,
+          difficulty: 0.58
+        });
+      });
+    };
+
+    render();
+  }
+
+  showCareer() {
+    const save = this.app.save;
+    const unlocked = save.career.unlockedLevel || 1;
+    const starsMap = save.career.stars || {};
+
+    this.root.innerHTML = `
+      <div class="modal-overlay">
+        <div class="panel-card">
+          <div class="panel-header">
+            <h2>Career Mode · Road to Glory</h2>
+            <button class="close-btn" id="btn-close">✕</button>
+          </div>
+          <div class="cards-grid">
+            ${CAREER_LEVELS.map((lvl) => {
+              const isUnlocked = lvl.level <= unlocked;
+              const stars = starsMap[lvl.level] || 0;
+              const opp = TEAMS.find((t) => t.id === lvl.opponentId);
+              return `
+                <div class="level-card ${isUnlocked ? '' : 'locked'}">
+                  <div class="level-badge ${lvl.isFinal ? 'rage' : stars > 0 ? 'done' : ''}">
+                    LEVEL ${lvl.level}${lvl.isFinal ? ' · FINAL' : ''}
+                  </div>
+                  <h3>${lvl.title}</h3>
+                  <p>${lvl.subtitle}<br/><br/><strong>Target:</strong> ${lvl.target} in ${lvl.overs} ov vs ${opp?.short || 'OPP'}<br/><strong>Wickets:</strong> ${lvl.wickets}</p>
+                  <div class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
+                  <button class="btn-primary ${lvl.isFinal ? 'btn-rage' : ''}" data-career="${lvl.level}" ${isUnlocked ? '' : 'disabled'}>
+                    ${isUnlocked ? (stars > 0 ? 'Replay' : 'Play Level') : 'Locked'}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+
+    this._bind('#btn-close', () => this.showHome());
+    this.root.querySelectorAll('[data-career]').forEach((btn) => {
+      btn.onclick = () => {
+        const lvl = CAREER_LEVELS.find((l) => l.level === Number(btn.dataset.career));
+        if (!lvl) return;
+        this.app.sound.playUI('select');
+        this.hide();
+        this.app.engine.startMatch({
+          mode: 'career',
+          userTeamId: save.profile.favoriteTeam || 'mumbai',
+          oppTeamId: lvl.opponentId,
+          overs: lvl.overs,
+          venueId: lvl.venue,
+          timeOfDay: lvl.timeOfDay,
+          userBatsFirst: true,
+          difficulty: lvl.difficulty,
+          target: lvl.target,
+          wickets: lvl.wickets,
+          fieldPreset: lvl.fieldPreset,
+          careerLevel: lvl
+        });
+        this.app.hud.show();
+        this.app.hud.showBanner(`LEVEL ${lvl.level}: ${lvl.title.toUpperCase()} · TARGET ${lvl.target}`, 'gold');
+      };
+    });
+  }
+
+  showTournament() {
+    const save = this.app.save;
+    let tour = save.tournament.active;
+    if (!tour) {
+      const userTeam = save.profile.favoriteTeam || 'mumbai';
+      const others = TEAMS.filter((t) => t.id !== userTeam).slice(0, 3).map((t) => t.id);
+      tour = {
+        round: 'semi', // 'semi' | 'final' | 'won' | 'lost'
+        overs: 2,
+        userTeamId: userTeam,
+        semi1: [userTeam, others[0]],
+        semi2: [others[1], others[2]],
+        semi2Winner: null,
+        finalists: null
+      };
+      save.tournament.active = tour;
+      persistSave(save);
+    }
+
+    const tName = (id) => TEAMS.find((t) => t.id === id)?.name || id;
+    const tShort = (id) => TEAMS.find((t) => t.id === id)?.short || id;
+
+    this.root.innerHTML = `
+      <div class="modal-overlay">
+        <div class="panel-card">
+          <div class="panel-header">
+            <h2>Rage Cup Tournament (🏆 ${save.tournament.trophiesWon || 0})</h2>
+            <button class="close-btn" id="btn-close">✕</button>
+          </div>
+          <div class="bracket">
+            <div class="bracket-box">
+              <strong style="color:var(--gold)">SEMI-FINALS</strong>
+              <div class="bracket-match ${tour.round === 'semi' ? 'highlight' : ''}">
+                <span>${tShort(tour.semi1[0])} vs ${tShort(tour.semi1[1])}</span>
+                <span>${tour.round === 'semi' ? 'NEXT' : 'DONE'}</span>
+              </div>
+              <div class="bracket-match">
+                <span>${tShort(tour.semi2[0])} vs ${tShort(tour.semi2[1])}</span>
+                <span>${tour.semi2Winner ? tShort(tour.semi2Winner) + ' W' : 'AI SIM'}</span>
+              </div>
+            </div>
+            <div class="bracket-box">
+              <strong style="color:var(--rage)">GRAND FINAL</strong>
+              <div class="bracket-match ${tour.round === 'final' ? 'highlight' : ''}">
+                <span>${tour.finalists ? `${tShort(tour.finalists[0])} vs ${tShort(tour.finalists[1])}` : 'TBD vs TBD'}</span>
+                <span>${tour.round === 'final' ? 'READY' : tour.round === 'won' ? '🏆 WON' : '—'}</span>
+              </div>
+              <div class="field-group" style="margin-top:8px">
+                <label>Match Overs</label>
+                <div class="pill-row">
+                  ${[2, 5].map((o) => `<button class="chip-btn ${tour.overs === o ? 'active' : ''}" data-tovers="${o}">${o} Overs</button>`).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex; gap:10px; justify-content:flex-end">
+            <button class="btn-secondary" id="btn-reset-tour">New Bracket</button>
+            ${(tour.round === 'semi' || tour.round === 'final')
+              ? `<button class="btn-primary ${tour.round === 'final' ? 'btn-rage' : ''}" id="btn-play-tour">
+                  Play ${tour.round === 'semi' ? 'Semi-Final' : 'Grand Final'}
+                </button>`
+              : ''}
+          </div>
+        </div>
+      </div>
+    `;
+
+    this._bind('#btn-close', () => this.showHome());
+    this.root.querySelectorAll('[data-tovers]').forEach((b) => {
+      b.onclick = () => {
+        tour.overs = Number(b.dataset.tovers);
+        persistSave(save);
+        this.showTournament();
+      };
+    });
+    this._bind('#btn-reset-tour', () => {
+      save.tournament.active = null;
+      persistSave(save);
+      this.showTournament();
+    });
+    this._bind('#btn-play-tour', () => {
+      const oppId = tour.round === 'semi' ? tour.semi1[1] : tour.finalists[1];
+      this.app.sound.playUI('select');
+      this.app.showCoinToss({
+        mode: 'tournament',
+        userTeamId: tour.userTeamId,
+        oppTeamId: oppId,
+        overs: tour.overs,
+        venueId: tour.round === 'final' ? 'world' : 'national',
+        timeOfDay: tour.round === 'final' ? 'night' : 'dusk',
+        difficulty: tour.round === 'final' ? 0.85 : 0.68,
+        tournamentRound: tour.round
+      });
+    });
+  }
+
+  showPractice() {
+    let role = 'bat';
+    let bowlerType = 'fast';
+    let timeOfDay = 'day';
+
+    const render = () => {
+      this.root.innerHTML = `
+        <div class="modal-overlay">
+          <div class="panel-card narrow">
+            <div class="panel-header">
+              <h2>Practice Nets & Drills</h2>
+              <button class="close-btn" id="btn-close">✕</button>
+            </div>
+            <div class="field-group">
+              <label>Practice Role</label>
+              <div class="pill-row">
+                <button class="chip-btn ${role === 'bat' ? 'active' : ''}" data-role="bat">🏏 Batting Practice</button>
+                <button class="chip-btn ${role === 'bowl' ? 'active' : ''}" data-role="bowl">🎯 Bowling Practice</button>
+              </div>
+            </div>
+            ${role === 'bat' ? `
+              <div class="field-group">
+                <label>Bowler Type</label>
+                <div class="pill-row">
+                  ${['fast', 'medium', 'offspin', 'legspin', 'random'].map((t) =>
+                    `<button class="chip-btn ${bowlerType === t ? 'active' : ''}" data-bt="${t}">${t.toUpperCase()}</button>`
+                  ).join('')}
+                </div>
+              </div>
+            ` : ''}
+            <div class="field-group">
+              <label>Lighting</label>
+              <div class="pill-row">
+                ${['day', 'dusk', 'night'].map((t) =>
+                  `<button class="chip-btn ${timeOfDay === t ? 'active' : ''}" data-tod="${t}">${t.toUpperCase()}</button>`
+                ).join('')}
+              </div>
+            </div>
+            <button class="btn-primary" id="btn-start-prac">Enter Stadium Practice</button>
+          </div>
+        </div>
+      `;
+      this._bind('#btn-close', () => this.showHome());
+      this.root.querySelectorAll('[data-role]').forEach((b) => b.onclick = () => { role = b.dataset.role; render(); });
+      this.root.querySelectorAll('[data-bt]').forEach((b) => b.onclick = () => { bowlerType = b.dataset.bt; render(); });
+      this.root.querySelectorAll('[data-tod]').forEach((b) => b.onclick = () => { timeOfDay = b.dataset.tod; render(); });
+      this._bind('#btn-start-prac', () => {
+        this.app.sound.playUI('select');
+        this.hide();
+        this.app.engine.startMatch({
+          mode: 'practice',
+          practiceRole: role,
+          userTeamId: this.app.save.profile.favoriteTeam || 'mumbai',
+          oppTeamId: 'chennai',
+          overs: 99,
+          maxBalls: 999,
+          venueId: 'club',
+          timeOfDay,
+          difficulty: 0.5
+        });
+        if (role === 'bat') this.app.engine.setPracticeOptions(bowlerType, 'auto');
+        this.app.hud.show();
+      });
+    };
+
+    render();
+  }
+
+  showRage() {
+    const doneMap = this.app.save.rage.completed || {};
+    this.root.innerHTML = `
+      <div class="modal-overlay">
+        <div class="panel-card">
+          <div class="panel-header">
+            <h2>Rage Challenge Mode</h2>
+            <button class="close-btn" id="btn-close">✕</button>
+          </div>
+          <div class="cards-grid">
+            ${RAGE_CHALLENGES.map((ch) => {
+              const cleared = !!doneMap[ch.id];
+              return `
+                <div class="level-card">
+                  <div class="level-badge ${cleared ? 'done' : 'rage'}">${cleared ? 'CLEARED ✓' : ch.tag}</div>
+                  <h3>${ch.title}</h3>
+                  <p>${ch.desc}</p>
+                  <button class="btn-primary ${cleared ? '' : 'btn-rage'}" data-rage="${ch.id}">
+                    ${cleared ? 'Play Again' : 'Accept Rage'}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+
+    this._bind('#btn-close', () => this.showHome());
+    this.root.querySelectorAll('[data-rage]').forEach((b) => {
+      b.onclick = () => {
+        const ch = RAGE_CHALLENGES.find((c) => c.id === b.dataset.rage);
+        if (!ch) return;
+        this.app.sound.playUI('select');
+        this.hide();
+        this.app.engine.startMatch({
+          mode: 'rage',
+          rageChallenge: ch,
+          userTeamId: this.app.save.profile.favoriteTeam || 'mumbai',
+          oppTeamId: 'sydney',
+          overs: 1,
+          maxBalls: ch.balls,
+          target: ch.isTargetMode || ch.isWicketMode ? null : ch.target,
+          wickets: ch.wickets,
+          venueId: ch.venue,
+          timeOfDay: ch.timeOfDay,
+          difficulty: ch.difficulty,
+          fieldPreset: ch.fieldPreset
+        });
+        this.app.hud.show();
+        this.app.hud.showBanner(`${ch.title.toUpperCase()}!`, 'rage');
+      };
+    });
+  }
+
+  showSettings() {
+    const s = this.app.save.settings;
+    this.root.innerHTML = `
+      <div class="modal-overlay">
+        <div class="panel-card narrow">
+          <div class="panel-header">
+            <h2>Settings</h2>
+            <button class="close-btn" id="btn-close">✕</button>
+          </div>
+          <div class="field-group">
+            <label>SFX Volume (${Math.round(s.sfxVolume * 100)}%)</label>
+            <input type="range" id="set-sfx" min="0" max="1" step="0.05" value="${s.sfxVolume}" />
+          </div>
+          <div class="field-group">
+            <label>Crowd Atmosphere (${Math.round(s.crowdVolume * 100)}%)</label>
+            <input type="range" id="set-crowd" min="0" max="1" step="0.05" value="${s.crowdVolume}" />
+          </div>
+          <div class="field-group">
+            <label>Batting Mode (Timing & Auto-Step)</label>
+            <div class="pill-row">
+              <button class="chip-btn ${(s.battingAssist || 'easy') === 'easy' ? 'active' : ''}" id="set-bat-easy">Easy (Wider Sweet Spot)</button>
+              <button class="chip-btn ${s.battingAssist === 'pro' ? 'active' : ''}" id="set-bat-pro">Pro (Strict Realistic)</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Voice Commentary Announcer</label>
+            <div class="pill-row">
+              <button class="chip-btn ${s.voiceCommentary ? 'active' : ''}" id="set-voice-on">Enabled</button>
+              <button class="chip-btn ${!s.voiceCommentary ? 'active' : ''}" id="set-voice-off">Muted</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Graphics Quality</label>
+            <div class="pill-row">
+              ${['high', 'medium', 'low'].map((q) => `<button class="chip-btn ${s.graphics === q ? 'active' : ''}" data-gfx="${q}">${q.toUpperCase()}</button>`).join('')}
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Default Time of Day</label>
+            <div class="pill-row">
+              ${['day', 'dusk', 'night'].map((t) => `<button class="chip-btn ${s.timeOfDay === t ? 'active' : ''}" data-tod="${t}">${t.toUpperCase()}</button>`).join('')}
+            </div>
+          </div>
+          <div style="display:flex; justify-content:space-between; margin-top:8px">
+            <button class="btn-secondary" id="set-reset" style="color:#ff8078">Reset All Progress</button>
+            <button class="btn-primary" id="set-done">Save & Back</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const sync = () => {
+      this.app.sound.updateSettings(s);
+      persistSave(this.app.save);
+    };
+    this._bind('#btn-close', () => this.showHome());
+    this._bind('#set-done', () => { sync(); this.showHome(); });
+    this.root.querySelector('#set-sfx').oninput = (e) => { s.sfxVolume = Number(e.target.value); sync(); };
+    this.root.querySelector('#set-crowd').oninput = (e) => { s.crowdVolume = Number(e.target.value); sync(); };
+    this._bind('#set-voice-on', () => { s.voiceCommentary = true; sync(); this.showSettings(); });
+    this._bind('#set-voice-off', () => { s.voiceCommentary = false; sync(); this.showSettings(); });
+    this._bind('#set-bat-easy', () => { s.battingAssist = 'easy'; sync(); this.showSettings(); });
+    this._bind('#set-bat-pro', () => { s.battingAssist = 'pro'; sync(); this.showSettings(); });
+    this.root.querySelectorAll('[data-gfx]').forEach((b) => b.onclick = () => { s.graphics = b.dataset.gfx; sync(); this.showSettings(); });
+    this.root.querySelectorAll('[data-tod]').forEach((b) => b.onclick = () => { s.timeOfDay = b.dataset.tod; sync(); this.showSettings(); });
+    this._bind('#set-reset', () => {
+      this.app.save = resetSave();
+      this.app.engine.save = this.app.save;
+      this.showHome();
+    });
+  }
+
+  showProfile() {
+    const p = this.app.save.profile;
+    const st = p.stats;
+    this.root.innerHTML = `
+      <div class="modal-overlay">
+        <div class="panel-card narrow">
+          <div class="panel-header">
+            <h2>Player Profile</h2>
+            <button class="close-btn" id="btn-close">✕</button>
+          </div>
+          <div class="form-grid">
+            <div class="field-group">
+              <label>Player Name</label>
+              <input type="text" id="prof-name" maxlength="18" value="${escapeHtml(p.name)}" />
+            </div>
+            <div class="field-group">
+              <label>Favorite Team</label>
+              <select id="prof-team">
+                ${TEAMS.map((t) => `<option value="${t.id}" ${t.id === p.favoriteTeam ? 'selected' : ''}>${t.name}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Preferred Batting Hand</label>
+            <div class="pill-row">
+              <button class="chip-btn ${p.hand === 'R' ? 'active' : ''}" id="prof-rh">Right-Handed (RHB)</button>
+              <button class="chip-btn ${p.hand === 'L' ? 'active' : ''}" id="prof-lh">Left-Handed (LHB)</button>
+            </div>
+          </div>
+          <div class="stats-grid">
+            <div class="stat-tile"><strong>${st.matchesPlayed}</strong><span>Matches</span></div>
+            <div class="stat-tile"><strong>${st.matchesWon}</strong><span>Wins</span></div>
+            <div class="stat-tile"><strong>${st.runs}</strong><span>Runs</span></div>
+            <div class="stat-tile"><strong>${st.sixes}</strong><span>Sixes</span></div>
+            <div class="stat-tile"><strong>${st.wickets}</strong><span>Wickets</span></div>
+            <div class="stat-tile"><strong>${st.highScore}</strong><span>High Score</span></div>
+          </div>
+          <button class="btn-primary" id="prof-save">Save Profile</button>
+        </div>
+      </div>
+    `;
+
+    this._bind('#btn-close', () => this.showHome());
+    this._bind('#prof-rh', () => { p.hand = 'R'; persistSave(this.app.save); this.showProfile(); });
+    this._bind('#prof-lh', () => { p.hand = 'L'; persistSave(this.app.save); this.showProfile(); });
+    this._bind('#prof-save', () => {
+      p.name = this.root.querySelector('#prof-name').value.trim() || 'Captain Striker';
+      p.favoriteTeam = this.root.querySelector('#prof-team').value;
+      persistSave(this.app.save);
+      this.showHome();
+    });
+  }
+
+  _bind(sel, fn) {
+    const el = this.root.querySelector(sel);
+    if (el) el.onclick = fn;
+  }
+}
+
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cricket Rage 25 – 3D Mobile Cricket Game</title>
+  <link rel="stylesheet" href="./src/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Main Menu & Modal Screens -->
+    <div id="menu-layer" class="ui-layer"></div>
+
+    <!-- Live Gameplay HUD -->
+    <div id="hud-layer" class="ui-layer hidden"></div>
+
+    <!-- Coin Toss / Innings Break / Results Overlay -->
+    <div id="results-layer" class="ui-layer hidden"></div>
+
+    <!-- Center Broadcast Impact Banner -->
+    <div id="impact-banner" class="impact-banner hidden"></div>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
