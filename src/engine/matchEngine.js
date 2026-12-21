@@ -20,7 +20,7 @@ import {
   createTargetZoneRing,
   createTrophyMesh
 } from '../graphics/models.js';
-import { createBallTexture } from '../graphics/textures.js';
+import { createBallTextures } from '../graphics/textures.js';
 import {
   createBallState,
   launchDelivery,
@@ -65,12 +65,18 @@ export class MatchEngine {
     this.trophyMesh.position.set(0, 0, 2.0);
     this.actorsGroup.add(this.trophyMesh);
 
-    // Ball mesh
-    this.ballTexWhite = createBallTexture(true);
-    this.ballTexRed = createBallTexture(false);
+    // Ball mesh with stitched seam PBR texture & bump relief
+    this.ballTexWhite = createBallTextures(true);
+    this.ballTexRed = createBallTextures(false);
     this.ballMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(BALL_RADIUS * 1.4, 16, 16),
-      new THREE.MeshStandardMaterial({ map: this.ballTexWhite, roughness: 0.32, metalness: 0.08 })
+      new THREE.SphereGeometry(BALL_RADIUS * 1.38, 20, 20),
+      new THREE.MeshStandardMaterial({
+        map: this.ballTexWhite.map,
+        bumpMap: this.ballTexWhite.bumpMap,
+        bumpScale: 0.015,
+        roughness: 0.30,
+        metalness: 0.12
+      })
     );
     this.ballMesh.castShadow = true;
     this.actorsGroup.add(this.ballMesh);
@@ -179,7 +185,9 @@ export class MatchEngine {
 
     // Build stadium!
     this.stadium.build(venueId, timeOfDay, this.save.settings.graphics);
-    this.ballMesh.material.map = timeOfDay === 'day' && venue.style !== 'world' ? this.ballTexRed : this.ballTexWhite;
+    const bt = timeOfDay === 'day' && venue.style !== 'world' ? this.ballTexRed : this.ballTexWhite;
+    this.ballMesh.material.map = bt.map;
+    this.ballMesh.material.bumpMap = bt.bumpMap;
     this.ballMesh.material.needsUpdate = true;
     this.trophyMesh.visible = false;
 
@@ -402,6 +410,7 @@ export class MatchEngine {
     this.shotSwung = false;
     this.shotAnimTime = 0;
     this.isLoftHit = false;
+    this.isReplaying = false;
     this.running.active = false;
     this.running.runsCompleted = 0;
     this.running.progress = 0;
@@ -483,6 +492,7 @@ export class MatchEngine {
       };
       this.pitchMarker.group.visible = false;
       this.state = 'BOWLER_RUNUP';
+      this.cameraCtrl.setMode('runup');
       this.runupProgress = 0;
       this.sound.playUI('select');
       return;
@@ -801,6 +811,8 @@ export class MatchEngine {
           this.sound.playCheer('huge', 3.2);
           this.stadium.triggerCrowdCheer(2.0);
           this.stadium.spawnFireworks(new THREE.Vector3(this.ball.x * 0.4, 15, this.ball.z * 0.4), 3);
+          this.cameraCtrl.setMode('replay');
+          this.isReplaying = true;
           this.sound.announce('SIX! What a massive hit!');
         } else if (outcome.runs === 4) {
           bat.fours += 1;
@@ -866,9 +878,13 @@ export class MatchEngine {
       }
     }
 
+    this.isReplaying = !!(outcome.isWicket || outcome.runs === 6);
+    if (outcome.isWicket) {
+      this.cameraCtrl.setMode('replay');
+    }
     this._pendingEndCheck = false;
     this.state = 'EVENT_PAUSE';
-    this.stateTimer = outcome.isWicket || outcome.runs === 6 ? 2.2 : outcome.runs === 4 ? 1.8 : 1.35;
+    this.stateTimer = outcome.isWicket || outcome.runs === 6 ? 2.4 : outcome.runs === 4 ? 1.8 : 1.35;
     this.updateJumbotron();
     this.ui.onStateChange && this.ui.onStateChange(this.getHUDState());
   }
@@ -1049,7 +1065,9 @@ export class MatchEngine {
       runningActive: this.running.active,
       runsCompleted: this.running.runsCompleted,
       lastUmpireSignal: this.umpireSignalTimer > 0 ? this.lastUmpireSignal : null,
-      practiceRole: m.practiceRole
+      practiceRole: m.practiceRole,
+      isReplaying: !!this.isReplaying,
+      battingCamPreset: this.cameraCtrl.battingPreset
     };
   }
 
@@ -1118,12 +1136,24 @@ export class MatchEngine {
       this.runupProgress += dt * 1.45;
       const zPos = BOWLER_CREASE_Z - 6.0 + Math.min(1, this.runupProgress) * 5.9;
       this.bowlerModel.root.position.set(-0.45, 0, zPos);
-      // Animated run-up stride & windmill release!
-      const p = this.runupProgress * 12;
-      this.bowlerModel.leftLeg.rotation.x = Math.sin(p) * 0.65;
-      this.bowlerModel.rightLeg.rotation.x = -Math.sin(p) * 0.65;
-      this.bowlerModel.rightArm.rotation.x = this.runupProgress > 0.72 ? -((this.runupProgress - 0.72) / 0.28) * Math.PI * 1.7 : -Math.sin(p) * 0.45;
-      this.ballMesh.position.set(-0.45, 1.5 + (this.runupProgress > 0.7 ? 0.5 : 0), zPos + 0.2);
+      // Animated athletic run-up stride & distinct Fast vs Spin bowling action!
+      const isSpin = this.selectedBowlerType === 'offspin' || this.selectedBowlerType === 'legspin';
+      const p = this.runupProgress * (isSpin ? 9 : 14);
+      this.bowlerModel.leftLeg.rotation.x = Math.sin(p) * (isSpin ? 0.45 : 0.72);
+      this.bowlerModel.rightLeg.rotation.x = -Math.sin(p) * (isSpin ? 0.45 : 0.72);
+      this.bowlerModel.leftKnee.rotation.x = Math.max(0, -Math.sin(p) * 0.55);
+      this.bowlerModel.rightKnee.rotation.x = Math.max(0, Math.sin(p) * 0.55);
+      if (this.runupProgress > 0.68) {
+        const rel = (this.runupProgress - 0.68) / 0.32;
+        this.bowlerModel.hips.rotation.y = (1 - rel) * 0.45;
+        this.bowlerModel.rightArm.rotation.x = -rel * Math.PI * (isSpin ? 1.45 : 1.95);
+        this.bowlerModel.rightElbow.rotation.x = isSpin ? -0.35 : -0.12;
+        this.bowlerModel.leftArm.rotation.x = -0.8 + rel * 1.1;
+      } else {
+        this.bowlerModel.rightArm.rotation.x = -Math.sin(p) * 0.5;
+        this.bowlerModel.leftArm.rotation.x = Math.sin(p) * 0.5;
+      }
+      this.ballMesh.position.set(-0.45, 1.5 + (this.runupProgress > 0.7 ? 0.55 : 0), zPos + 0.22);
 
       if (this.runupProgress >= 1.0) {
         // Release delivery!
@@ -1342,7 +1372,8 @@ export class MatchEngine {
       pitchMarkerX: this.pitchMarkerX,
       pitchMarkerZ: this.pitchMarkerZ,
       boundaryRadius: this.match?.venue?.boundaryRadius || 64,
-      isLoftHit: this.isLoftHit
+      isLoftHit: this.isLoftHit,
+      runupProgress: this.runupProgress
     });
   }
 
@@ -1438,15 +1469,23 @@ export class MatchEngine {
       if (f.diving > 0) {
         f.model.hips.rotation.x = 1.25;
       } else if (f.moving) {
-        f.model.hips.rotation.x = 0.16;
+        f.model.hips.rotation.x = 0.18;
         f.model.leftLeg.rotation.x = Math.sin(f.runPhase) * 0.72;
         f.model.rightLeg.rotation.x = -Math.sin(f.runPhase) * 0.72;
-        f.model.leftArm.rotation.x = -Math.sin(f.runPhase) * 0.6;
-        f.model.rightArm.rotation.x = Math.sin(f.runPhase) * 0.6;
+        f.model.leftKnee.rotation.x = Math.max(0.08, -Math.sin(f.runPhase) * 0.65);
+        f.model.rightKnee.rotation.x = Math.max(0.08, Math.sin(f.runPhase) * 0.65);
+        f.model.leftArm.rotation.x = -Math.sin(f.runPhase) * 0.62;
+        f.model.rightArm.rotation.x = Math.sin(f.runPhase) * 0.62;
+        f.model.leftElbow.rotation.x = -0.85;
+        f.model.rightElbow.rotation.x = -0.85;
       } else {
         f.model.hips.rotation.x = 0;
         f.model.leftLeg.rotation.x = 0;
         f.model.rightLeg.rotation.x = 0;
+        f.model.leftKnee.rotation.x = 0.06;
+        f.model.rightKnee.rotation.x = 0.06;
+        f.model.leftElbow.rotation.x = -0.18;
+        f.model.rightElbow.rotation.x = -0.18;
       }
     });
 

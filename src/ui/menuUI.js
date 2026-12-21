@@ -485,7 +485,7 @@ export class MenuUI {
           <div class="field-group">
             <label>Graphics Quality</label>
             <div class="pill-row">
-              ${['high', 'medium', 'low'].map((q) => `<button class="chip-btn ${s.graphics === q ? 'active' : ''}" data-gfx="${q}">${q.toUpperCase()}</button>`).join('')}
+              ${['low', 'medium', 'high', 'ultra'].map((q) => `<button class="chip-btn ${s.graphics === q ? 'active' : ''}" data-gfx="${q}">${q.toUpperCase()}</button>`).join('')}
             </div>
           </div>
           <div class="field-group">
@@ -514,7 +514,12 @@ export class MenuUI {
     this._bind('#set-voice-off', () => { s.voiceCommentary = false; sync(); this.showSettings(); });
     this._bind('#set-bat-easy', () => { s.battingAssist = 'easy'; sync(); this.showSettings(); });
     this._bind('#set-bat-pro', () => { s.battingAssist = 'pro'; sync(); this.showSettings(); });
-    this.root.querySelectorAll('[data-gfx]').forEach((b) => b.onclick = () => { s.graphics = b.dataset.gfx; sync(); this.showSettings(); });
+    this.root.querySelectorAll('[data-gfx]').forEach((b) => b.onclick = () => {
+      s.graphics = b.dataset.gfx;
+      sync();
+      this.app.applyGraphicsQuality && this.app.applyGraphicsQuality(s.graphics);
+      this.showSettings();
+    });
     this.root.querySelectorAll('[data-tod]').forEach((b) => b.onclick = () => { s.timeOfDay = b.dataset.tod; sync(); this.showSettings(); });
     this._bind('#set-reset', () => {
       this.app.save = resetSave();

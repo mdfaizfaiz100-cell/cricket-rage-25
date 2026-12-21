@@ -16,26 +16,27 @@ class CricketRageApp {
     this.save = loadSave();
     this.canvas = document.querySelector('#game-canvas');
 
-    // WebGL Renderer tuned for crisp mobile + desktop 60fps
+    const gfx = this.save.settings.graphics || 'high';
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: this.save.settings.graphics !== 'low',
+      antialias: gfx !== 'low',
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.save.settings.graphics === 'high' ? 2 : 1.5));
+    const maxPR = gfx === 'ultra' ? 2.5 : gfx === 'high' ? 2.0 : gfx === 'medium' ? 1.5 : 1.0;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = this.save.settings.graphics !== 'low';
+    this.renderer.shadowMap.enabled = gfx !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.12;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.25, 420);
+    this.camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.25, 440);
     this.cameraCtrl = new CameraController(this.camera);
 
     this.sound = new SoundEngine(this.save.settings);
-    this.stadium = new StadiumBuilder(this.scene);
-    this.stadium.build('world', 'night', this.save.settings.graphics);
+    this.stadium = new StadiumBuilder(this.scene, this.renderer);
+    this.stadium.build('world', 'night', gfx);
 
     this.menu = new MenuUI(document.querySelector('#menu-layer'), this);
     this.hud = new HudUI(document.querySelector('#hud-layer'), document.querySelector('#impact-banner'), this);
@@ -93,6 +94,15 @@ class CricketRageApp {
   showCoinToss(matchConfig) {
     this.menu.hide();
     this.results.showCoinToss(matchConfig);
+  }
+
+  applyGraphicsQuality(gfx) {
+    const maxPR = gfx === 'ultra' ? 2.5 : gfx === 'high' ? 2.0 : gfx === 'medium' ? 1.5 : 1.0;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
+    this.renderer.shadowMap.enabled = gfx !== 'low';
+    const venueId = this.engine?.match?.venueId || 'world';
+    const tod = this.engine?.match?.timeOfDay || this.save.settings.timeOfDay || 'night';
+    this.stadium.build(venueId, tod, gfx);
   }
 
   returnToMenu() {

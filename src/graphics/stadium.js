@@ -1,18 +1,23 @@
-// Stadium builder supporting 5 distinct venues, Day/Dusk/Night lighting, animated crowd, jumbotron, and fireworks
+// International Broadcast 3D Cricket Stadium Builder
+// PBR grass & cracked pitch, PMREM IBL environment, tiered seating, glass hospitality suites,
+// volumetric floodlights, LED perimeter boards, animated crowd, fireworks & ball trail
 
 import * as THREE from 'three';
 import {
-  createOutfieldTexture,
-  createPitchTexture,
+  createOutfieldTextures,
+  createPitchTextures,
+  createStadiumSeatingTexture,
   createAdBoardTexture,
   createScoreboardScreen,
-  createSkyTexture
+  createSkyTexture,
+  createEnvironmentMap
 } from './textures.js';
 import { VENUES } from '../data/constants.js';
 
 export class StadiumBuilder {
-  constructor(scene) {
+  constructor(scene, renderer = null) {
     this.scene = scene;
+    this.renderer = renderer;
     this.group = new THREE.Group();
     this.scene.add(this.group);
 
@@ -34,12 +39,12 @@ export class StadiumBuilder {
     this.scene.add(this.particleGroup);
 
     // Ball trail points
-    this.trailPositions = new Float32Array(26 * 3);
+    this.trailPositions = new Float32Array(28 * 3);
     this.trailGeo = new THREE.BufferGeometry();
     this.trailGeo.setAttribute('position', new THREE.BufferAttribute(this.trailPositions, 3));
     this.trailMat = new THREE.PointsMaterial({
       color: '#ffb703',
-      size: 0.34,
+      size: 0.32,
       transparent: true,
       opacity: 0.85,
       depthWrite: false
@@ -54,61 +59,65 @@ export class StadiumBuilder {
     this.currentVenue = venue;
     this.currentTime = timeOfDay;
 
-    // Clear previous meshes
-    while (this.group.children.length) {
-      this.group.remove(this.group.children[0]);
-    }
-    while (this.lightsGroup.children.length) {
-      this.lightsGroup.remove(this.lightsGroup.children[0]);
-    }
+    while (this.group.children.length) this.group.remove(this.group.children[0]);
+    while (this.lightsGroup.children.length) this.lightsGroup.remove(this.lightsGroup.children[0]);
     this.crowdMesh = null;
     this.crowdBase = [];
 
     const R = venue.boundaryRadius;
 
-    // Sky dome
+    // Sky dome + real PMREM IBL environment reflections!
     const skyTex = createSkyTexture(timeOfDay);
     const skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(240, 24, 16),
+      new THREE.SphereGeometry(260, 28, 18),
       new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
     );
     this.group.add(skyDome);
 
-    // Lighting setup
+    if (this.renderer && graphics !== 'low') {
+      const envTex = createEnvironmentMap(this.renderer, timeOfDay);
+      if (envTex) this.scene.environment = envTex;
+    } else {
+      this.scene.environment = null;
+    }
+
     this._setupLighting(timeOfDay, R, graphics);
 
-    // Outer ground base
+    // Outer ground apron
     const outerGround = new THREE.Mesh(
-      new THREE.CircleGeometry(210, 48),
+      new THREE.CircleGeometry(220, 64),
       new THREE.MeshStandardMaterial({
-        color: timeOfDay === 'night' ? '#0c2614' : '#2e5d27',
-        roughness: 0.95
+        color: timeOfDay === 'night' ? '#0b2213' : '#2a5624',
+        roughness: 0.96,
+        metalness: 0.0
       })
     );
     outerGround.rotation.x = -Math.PI / 2;
-    outerGround.position.y = -0.04;
+    outerGround.position.y = -0.05;
     outerGround.receiveShadow = true;
     this.group.add(outerGround);
 
-    // Mown cricket outfield
-    const outfieldTex = createOutfieldTexture(venue.grassColor1, venue.grassColor2);
+    // High-res PBR mown outfield grass with bump micro-relief (matte, zero plastic shine!)
+    const outfieldTex = createOutfieldTextures(venue.grassColor1, venue.grassColor2);
     const outfield = new THREE.Mesh(
-      new THREE.CircleGeometry(R + 4.2, 64),
+      new THREE.CircleGeometry(R + 4.4, 72),
       new THREE.MeshStandardMaterial({
-        map: outfieldTex,
-        roughness: 0.88,
-        metalness: 0.02
+        map: outfieldTex.map,
+        bumpMap: outfieldTex.bumpMap,
+        bumpScale: 0.05,
+        roughness: 0.92,
+        metalness: 0.0
       })
     );
     outfield.rotation.x = -Math.PI / 2;
     outfield.receiveShadow = true;
     this.group.add(outfield);
 
-    // 30-yard inner fielding circle (white dashed ring)
+    // 30-yard inner fielding circle (crisp painted white dashes)
     const innerCircleR = Math.min(27.4, R * 0.5);
     const dotCount = 36;
-    const dotMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.72 });
-    const dotGeo = new THREE.PlaneGeometry(0.32, 1.35);
+    const dotMat = new THREE.MeshBasicMaterial({ color: '#f8fafc', transparent: true, opacity: 0.78 });
+    const dotGeo = new THREE.PlaneGeometry(0.28, 1.35);
     for (let i = 0; i < dotCount; i++) {
       const a = (i / dotCount) * Math.PI * 2;
       const d = new THREE.Mesh(dotGeo, dotMat);
@@ -118,55 +127,82 @@ export class StadiumBuilder {
       this.group.add(d);
     }
 
-    // Central 22-yard cricket pitch
-    const pitchTex = createPitchTexture();
-    const pitch = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.2, 22.8),
-      new THREE.MeshStandardMaterial({ map: pitchTex, roughness: 0.92 })
-    );
+    // Center pitch square with 3 authentic strips (main pitch + 2 adjacent worn strips)
+    const pitchTex = createPitchTextures();
+    const mainPitchMat = new THREE.MeshStandardMaterial({
+      map: pitchTex.map,
+      bumpMap: pitchTex.bumpMap,
+      bumpScale: 0.065,
+      roughness: 0.95,
+      metalness: 0.0
+    });
+    const pitch = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 22.8), mainPitchMat);
     pitch.rotation.x = -Math.PI / 2;
-    pitch.position.y = 0.015;
+    pitch.position.y = 0.016;
     pitch.receiveShadow = true;
     this.group.add(pitch);
 
-    // Boundary rope (chunky padded Toblerone rope!)
+    // Adjacent side square strips for genuine international stadium look
+    const sideStripMat = new THREE.MeshStandardMaterial({ color: '#b4a57c', roughness: 0.96, transparent: true, opacity: 0.58 });
+    [-4.2, 4.2].forEach((sx) => {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 22.2), sideStripMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(sx, 0.012, 0);
+      strip.receiveShadow = true;
+      this.group.add(strip);
+    });
+
+    // Boundary rope + crisp alternating sponsor cushion blocks
     const rope = new THREE.Mesh(
-      new THREE.TorusGeometry(R, 0.24, 10, 96),
-      new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.5 })
+      new THREE.TorusGeometry(R, 0.22, 12, 96),
+      new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.65 })
     );
     rope.rotation.x = Math.PI / 2;
-    rope.position.y = 0.22;
+    rope.position.y = 0.21;
     this.group.add(rope);
 
-    // Alternating red/amber boundary cushions every 15 degrees
-    const cushionMat = new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.55 });
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      const c = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.44, 0.42), cushionMat);
-      c.position.set(Math.sin(a) * (R + 0.15), 0.22, Math.cos(a) * (R + 0.15));
+    const cushionMatA = new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.58 });
+    const cushionMatB = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.58 });
+    for (let i = 0; i < 32; i++) {
+      const a = (i / 32) * Math.PI * 2;
+      const c = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.44, 0.44), i % 2 === 0 ? cushionMatA : cushionMatB);
+      c.position.set(Math.sin(a) * (R + 0.16), 0.22, Math.cos(a) * (R + 0.16));
       c.rotation.y = a;
+      c.castShadow = true;
       this.group.add(c);
     }
 
-    // Advertising perimeter boards
+    // Glowing LED perimeter ribbon boards
     const adTex = createAdBoardTexture();
     const adWall = new THREE.Mesh(
-      new THREE.CylinderGeometry(R + 3.6, R + 3.6, 1.45, 72, 1, true),
-      new THREE.MeshStandardMaterial({ map: adTex, side: THREE.BackSide, roughness: 0.65 })
+      new THREE.CylinderGeometry(R + 3.6, R + 3.6, 1.48, 84, 1, true),
+      new THREE.MeshStandardMaterial({
+        map: adTex,
+        emissiveMap: adTex,
+        emissive: '#ffffff',
+        emissiveIntensity: timeOfDay === 'night' ? 0.36 : 0.08,
+        side: THREE.BackSide,
+        roughness: 0.48
+      })
     );
-    adWall.position.y = 0.72;
+    adWall.position.y = 0.74;
     this.group.add(adWall);
 
-    // Sight screens behind both bowler & batsman ends
+    // Tall international sight screens behind both ends
     const screenMat = new THREE.MeshStandardMaterial({
       color: '#f8fafc',
       emissive: '#ffffff',
-      emissiveIntensity: timeOfDay === 'night' ? 0.18 : 0.04,
-      roughness: 0.5
+      emissiveIntensity: timeOfDay === 'night' ? 0.14 : 0.03,
+      roughness: 0.6
     });
+    const screenFrameMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.5, metalness: 0.5 });
     [-1, 1].forEach((sign) => {
-      const screen = new THREE.Mesh(new THREE.BoxGeometry(11.5, 4.8, 0.35), screenMat);
-      screen.position.set(0, 2.4, sign * (R + 4.4));
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(12.8, 5.4, 0.55), screenFrameMat);
+      frame.position.set(0, 2.7, sign * (R + 4.8));
+      this.group.add(frame);
+
+      const screen = new THREE.Mesh(new THREE.BoxGeometry(12.0, 4.7, 0.62), screenMat);
+      screen.position.set(0, 2.7, sign * (R + 4.8));
       this.group.add(screen);
     });
 
@@ -174,76 +210,73 @@ export class StadiumBuilder {
     if (venue.style === 'street') {
       this._buildStreetGround(R);
     } else if (venue.style === 'club') {
-      this._buildClubGround(R);
+      this._buildClubGround(R, graphics);
     } else {
       this._buildStadiumBowl(R, venue, timeOfDay, graphics);
     }
 
-    // Big Jumbotron scoreboard
-    const jumbotronGroup = new THREE.Group();
-    const jtAngle = 0.58; // visible from batting camera looking -Z (front-right)
-    jumbotronGroup.position.set(Math.sin(jtAngle) * (R + 9), 15, -Math.cos(jtAngle) * (R + 9));
-    jumbotronGroup.lookAt(0, 6, 10);
+    // Broadcast Jumbotron scoreboard
+    const jt = new THREE.Group();
+    const jtAngle = 0.58;
+    jt.position.set(Math.sin(jtAngle) * (R + 10), 16.5, -Math.cos(jtAngle) * (R + 10));
+    jt.lookAt(0, 6, 10);
 
-    const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(18, 9.6, 1.2),
-      new THREE.MeshStandardMaterial({ color: '#0f172a', metalness: 0.6, roughness: 0.4 })
+    const jtFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(19.6, 10.6, 1.4),
+      new THREE.MeshStandardMaterial({ color: '#0f172a', metalness: 0.72, roughness: 0.35 })
     );
-    jumbotronGroup.add(frame);
+    jt.add(jtFrame);
 
-    const screenMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(16.8, 8.4),
+    const jtScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(18.2, 9.2),
       new THREE.MeshBasicMaterial({ map: this.scoreboard.texture })
     );
-    screenMesh.position.z = 0.65;
-    jumbotronGroup.add(screenMesh);
+    jtScreen.position.z = 0.74;
+    jt.add(jtScreen);
 
-    const poleL = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.45, 0.55, 16, 8),
-      new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.7 })
-    );
-    poleL.position.set(-5.5, -10, -0.3);
-    jumbotronGroup.add(poleL);
-    const poleR = poleL.clone();
-    poleR.position.x = 5.5;
-    jumbotronGroup.add(poleR);
+    [-6, 6].forEach((px) => {
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.45, 0.6, 18, 10),
+        new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.75, roughness: 0.35 })
+      );
+      pole.position.set(px, -11, -0.35);
+      jt.add(pole);
+    });
+    this.group.add(jt);
 
-    this.group.add(jumbotronGroup);
-
-    // Floodlight towers (club/state/national/world)
     if (venue.style !== 'street') {
-      this._buildFloodlights(R, timeOfDay, venue.style === 'world' ? 6 : 4);
+      this._buildFloodlights(R, timeOfDay, venue.style === 'world' ? 6 : 4, graphics);
     }
   }
 
   _setupLighting(timeOfDay, R, graphics) {
-    let fogColor = '#cbd5e1';
+    let fogColor = '#c8dff4';
     let hemiSky = '#93c5fd';
-    let hemiGround = '#14532d';
-    let hemiInt = 0.75;
-    let dirColor = '#fffbeb';
-    let dirInt = 1.65;
-    let dirPos = [38, 65, 28];
+    let hemiGround = '#144926';
+    let hemiInt = 0.72;
+    let dirColor = '#fff7e6';
+    let dirInt = 1.95;
+    let dirPos = [42, 68, 30];
 
     if (timeOfDay === 'dusk') {
-      fogColor = '#7c2d12';
+      fogColor = '#733018';
       hemiSky = '#fb923c';
       hemiGround = '#1c1917';
-      hemiInt = 0.62;
+      hemiInt = 0.60;
       dirColor = '#fed7aa';
-      dirInt = 1.45;
-      dirPos = [-52, 26, -32];
+      dirInt = 1.65;
+      dirPos = [-54, 24, -30];
     } else if (timeOfDay === 'night') {
-      fogColor = '#0b1324';
+      fogColor = '#0b1426';
       hemiSky = '#38bdf8';
-      hemiGround = '#052e16';
-      hemiInt = 0.55;
+      hemiGround = '#072a16';
+      hemiInt = 0.56;
       dirColor = '#e0f2fe';
-      dirInt = 1.35;
-      dirPos = [25, 62, 35];
+      dirInt = 1.60;
+      dirPos = [28, 66, 36];
     }
 
-    this.scene.fog = new THREE.Fog(fogColor, R * 1.45, R * 4.4);
+    this.scene.fog = new THREE.Fog(fogColor, R * 1.6, R * 4.8);
     this.scene.background = new THREE.Color(fogColor);
 
     const hemi = new THREE.HemisphereLight(hemiSky, hemiGround, hemiInt);
@@ -253,39 +286,38 @@ export class StadiumBuilder {
     dir.position.set(dirPos[0], dirPos[1], dirPos[2]);
     if (graphics !== 'low') {
       dir.castShadow = true;
-      const mapSize = graphics === 'high' ? 1024 : 512;
+      const mapSize = graphics === 'ultra' ? 2048 : graphics === 'high' ? 1024 : 512;
       dir.shadow.mapSize.set(mapSize, mapSize);
       dir.shadow.camera.near = 10;
-      dir.shadow.camera.far = 180;
-      const d = R * 0.72;
+      dir.shadow.camera.far = 190;
+      const d = R * 0.74;
       dir.shadow.camera.left = -d;
       dir.shadow.camera.right = d;
       dir.shadow.camera.top = d;
       dir.shadow.camera.bottom = -d;
-      dir.shadow.bias = -0.0005;
+      dir.shadow.bias = -0.0004;
+      dir.shadow.normalBias = 0.02;
     }
     this.lightsGroup.add(dir);
 
-    if (timeOfDay === 'night' || timeOfDay === 'dusk') {
-      const fill = new THREE.DirectionalLight('#bae6fd', 0.48);
-      fill.position.set(-40, 45, -35);
-      this.lightsGroup.add(fill);
-    }
+    // Subtle cool rim/fill directional light for realistic separation on player silhouettes!
+    const fill = new THREE.DirectionalLight(timeOfDay === 'dusk' ? '#c4b5fd' : '#bae6fd', 0.55);
+    fill.position.set(-42, 42, -38);
+    this.lightsGroup.add(fill);
   }
 
   _buildStreetGround(R) {
-    // Cozy gully neighborhood houses, walls, corrugated roofs, trees!
-    const houseColors = ['#e07a5f', '#f2cc8f', '#81b29a', '#d4a373', '#cbd5e1', '#f4a261'];
-    const roofMat = new THREE.MeshStandardMaterial({ color: '#7f1d1d', roughness: 0.8 });
+    const houseColors = ['#cf795f', '#d9ba82', '#709e86', '#bd9064', '#94a3b8', '#d69054'];
+    const roofMat = new THREE.MeshStandardMaterial({ color: '#6b1d1d', roughness: 0.85 });
     const count = 20;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2;
-      if (Math.abs(Math.sin(a)) < 0.16) continue; // sight screen gaps
+      if (Math.abs(Math.sin(a)) < 0.16) continue;
       const dist = R + 12 + (i % 3) * 3;
       const w = 9 + (i % 4) * 2.5;
       const h = 7 + (i % 3) * 5;
       const d = 8;
-      const mat = new THREE.MeshStandardMaterial({ color: houseColors[i % houseColors.length], roughness: 0.85 });
+      const mat = new THREE.MeshStandardMaterial({ color: houseColors[i % houseColors.length], roughness: 0.88 });
       const house = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       house.position.set(Math.sin(a) * dist, h / 2, Math.cos(a) * dist);
       house.rotation.y = a;
@@ -297,100 +329,105 @@ export class StadiumBuilder {
       roof.position.set(Math.sin(a) * dist, h + 0.25, Math.cos(a) * dist);
       roof.rotation.y = a;
       this.group.add(roof);
-
-      // Warm lit windows
-      const winMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
-      for (let wi = -1; wi <= 1; wi += 2) {
-        const win = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.5), winMat);
-        win.position.set(
-          Math.sin(a) * (dist - d / 2 - 0.12) + Math.cos(a) * wi * 2.2,
-          h * 0.55,
-          Math.cos(a) * (dist - d / 2 - 0.12) - Math.sin(a) * wi * 2.2
-        );
-        win.lookAt(0, h * 0.55, 0);
-        this.group.add(win);
-      }
     }
-
-    // Lush trees around gully corners
-    this._addTrees(R + 8, 12);
-    // Small cheering neighborhood spectators standing near boundary
-    this._buildCrowdInstanced(R + 5.2, 1, 220, 0.9);
+    this._addTrees(R + 8, 14);
+    this._buildCrowdInstanced(R + 5.2, 1, 240, 0.9);
   }
 
-  _buildClubGround(R) {
-    // Low single-tier wooden pavilion & grass embankments
-    const standMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.7 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: '#1e3a8a', roughness: 0.6 });
+  _buildClubGround(R, graphics) {
     const pavilion = new THREE.Group();
     pavilion.position.set(-(R + 10), 0, -10);
     pavilion.lookAt(0, 0, 0);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(26, 7.5, 10), standMat);
-    body.position.y = 3.75;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(28, 8, 11), new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.78 }));
+    body.position.y = 4;
     pavilion.add(body);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(29, 1.2, 13), roofMat);
-    roof.position.y = 8.1;
+    const glass = new THREE.Mesh(
+      new THREE.PlaneGeometry(24, 3.2),
+      new THREE.MeshStandardMaterial({ color: '#38bdf8', metalness: 0.8, roughness: 0.15, opacity: 0.65, transparent: true })
+    );
+    glass.position.set(0, 5.2, 5.56);
+    pavilion.add(glass);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(31, 1.2, 14), new THREE.MeshStandardMaterial({ color: '#1e3a8a', roughness: 0.55 }));
+    roof.position.y = 8.6;
     pavilion.add(roof);
     this.group.add(pavilion);
 
-    // Grassy bank stand ring
+    const seatingTex = createStadiumSeatingTexture();
     const bank = new THREE.Mesh(
-      new THREE.CylinderGeometry(R + 14, R + 5.2, 4.5, 56, 1, true),
-      new THREE.MeshStandardMaterial({ color: '#1f5e2c', side: THREE.BackSide, roughness: 0.95 })
+      new THREE.CylinderGeometry(R + 15, R + 5.2, 4.8, 64, 1, true),
+      new THREE.MeshStandardMaterial({ map: seatingTex, side: THREE.BackSide, roughness: 0.9 })
     );
-    bank.position.y = 2.2;
+    bank.position.y = 2.4;
     this.group.add(bank);
 
-    this._addTrees(R + 15, 22);
-    this._buildCrowdInstanced(R + 8.5, 2, 450, 1.2);
+    this._addTrees(R + 16, 22);
+    const mult = graphics === 'ultra' ? 1.2 : graphics === 'high' ? 1.0 : graphics === 'medium' ? 0.6 : 0.35;
+    this._buildCrowdInstanced(R + 8.5, 2, Math.round(540 * mult), 1.2);
   }
 
   _buildStadiumBowl(R, venue, timeOfDay, graphics) {
     const tiers = venue.tierCount || 2;
-    const concreteMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.85, side: THREE.DoubleSide });
-    const seatColors = ['#1d4ed8', '#dc2626', '#0ea5e9', '#f59e0b'];
+    const seatingTex = createStadiumSeatingTexture();
     const seatMat = new THREE.MeshStandardMaterial({
-      color: venue.style === 'world' ? '#0f172a' : '#1e293b',
-      roughness: 0.75,
+      map: seatingTex,
+      roughness: 0.84,
+      side: THREE.BackSide
+    });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: '#2b3648', roughness: 0.88, side: THREE.DoubleSide });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: '#bae6fd',
+      emissive: '#38bdf8',
+      emissiveIntensity: timeOfDay === 'night' ? 0.28 : 0.04,
+      metalness: 0.88,
+      roughness: 0.14,
       side: THREE.BackSide
     });
 
+    const fasciaColors = ['#2563eb', '#dc2626', '#f59e0b'];
     for (let t = 0; t < tiers; t++) {
-      const innerR = R + 5.5 + t * 9.5;
-      const outerR = innerR + 9.2;
-      const baseY = 1.4 + t * 7.8;
-      const height = 7.4;
+      const innerR = R + 5.2 + t * 9.5;
+      const outerR = innerR + 9.4;
+      const baseY = 1.4 + t * 8.2;
+      const height = 7.8;
 
-      const tierGeo = new THREE.CylinderGeometry(outerR, innerR, height, 64, 1, true);
-      const tier = new THREE.Mesh(tierGeo, seatMat);
+      const tier = new THREE.Mesh(new THREE.CylinderGeometry(outerR, innerR, height, 72, 1, true), seatMat);
       tier.position.y = baseY + height / 2;
       this.group.add(tier);
 
-      // Colored fascia ribbon separating tiers
+      // Glowing LED fascia ribbon between tiers
       const fascia = new THREE.Mesh(
-        new THREE.TorusGeometry(innerR - 0.1, 0.45, 6, 72),
+        new THREE.TorusGeometry(innerR - 0.08, 0.44, 6, 84),
         new THREE.MeshStandardMaterial({
-          color: seatColors[t % seatColors.length],
-          emissive: seatColors[t % seatColors.length],
-          emissiveIntensity: timeOfDay === 'night' ? 0.42 : 0.08
+          color: fasciaColors[t % fasciaColors.length],
+          emissive: fasciaColors[t % fasciaColors.length],
+          emissiveIntensity: timeOfDay === 'night' ? 0.55 : 0.12
         })
       );
       fascia.rotation.x = Math.PI / 2;
-      fascia.position.y = baseY + 0.2;
+      fascia.position.y = baseY + 0.22;
       this.group.add(fascia);
+
+      // Glass corporate hospitality boxes band on mid-tier!
+      if (t === 1) {
+        const suites = new THREE.Mesh(
+          new THREE.CylinderGeometry(innerR + 0.6, innerR + 0.6, 2.2, 72, 1, true),
+          glassMat
+        );
+        suites.position.y = baseY - 1.1;
+        this.group.add(suites);
+      }
     }
 
-    // Stadium roof canopy ring for National & World bowls
-    const roofInner = R + 5.5 + tiers * 6.4;
-    const roofOuter = roofInner + 14;
-    const roofY = 4 + tiers * 8.2;
-    const roofGeo = new THREE.RingGeometry(roofInner, roofOuter, 64);
+    // Cantilevered architectural stadium roof canopy
+    const roofInner = R + 5.0 + tiers * 6.2;
+    const roofOuter = roofInner + 16;
+    const roofY = 4.4 + tiers * 8.6;
     const roof = new THREE.Mesh(
-      roofGeo,
+      new THREE.RingGeometry(roofInner, roofOuter, 72),
       new THREE.MeshStandardMaterial({
         color: '#e2e8f0',
-        metalness: 0.35,
-        roughness: 0.5,
+        metalness: 0.42,
+        roughness: 0.42,
         side: THREE.DoubleSide
       })
     );
@@ -398,25 +435,33 @@ export class StadiumBuilder {
     roof.position.y = roofY;
     this.group.add(roof);
 
-    // Outer backing facade wall
+    // Subtle interior roof flood strip ring
+    const strip = new THREE.Mesh(
+      new THREE.TorusGeometry(roofInner + 0.3, 0.26, 6, 72),
+      new THREE.MeshBasicMaterial({ color: timeOfDay === 'night' ? '#fef9c3' : '#f8fafc' })
+    );
+    strip.rotation.x = Math.PI / 2;
+    strip.position.y = roofY - 0.35;
+    this.group.add(strip);
+
     const backWall = new THREE.Mesh(
-      new THREE.CylinderGeometry(roofOuter + 0.5, roofOuter + 0.5, roofY, 64, 1, true),
+      new THREE.CylinderGeometry(roofOuter + 0.6, roofOuter + 0.6, roofY, 64, 1, true),
       concreteMat
     );
     backWall.position.y = roofY / 2;
     this.group.add(backWall);
 
-    // Animated InstancedMesh Crowd!
-    const densityMult = graphics === 'low' ? 0.35 : graphics === 'medium' ? 0.65 : 1.0;
-    const count = Math.round((venue.style === 'world' ? 1600 : 1000) * venue.crowdDensity * densityMult);
-    this._buildCrowdInstanced(R + 8.5, tiers * 3, count, 1.8);
+    // Scaled dense crowd (LOD by graphics setting!)
+    const mult = graphics === 'ultra' ? 1.35 : graphics === 'high' ? 1.0 : graphics === 'medium' ? 0.58 : 0.28;
+    const count = Math.round((venue.style === 'world' ? 1700 : 1050) * venue.crowdDensity * mult);
+    this._buildCrowdInstanced(R + 8.6, tiers * 3, count, 1.8);
   }
 
-  _buildFloodlights(R, timeOfDay, count = 4) {
-    const poleMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.65, roughness: 0.4 });
-    const glow = timeOfDay === 'night' ? 3.2 : timeOfDay === 'dusk' ? 1.8 : 0.2;
+  _buildFloodlights(R, timeOfDay, count = 6, graphics = 'high') {
+    const poleMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.72, roughness: 0.35 });
+    const glow = timeOfDay === 'night' ? 3.8 : timeOfDay === 'dusk' ? 2.1 : 0.2;
     const lampMat = new THREE.MeshStandardMaterial({
-      color: '#f8fafc',
+      color: '#ffffff',
       emissive: '#fef9c3',
       emissiveIntensity: glow
     });
@@ -428,33 +473,35 @@ export class StadiumBuilder {
       pylon.position.set(Math.sin(a) * dist, 0, Math.cos(a) * dist);
       pylon.lookAt(0, 0, 0);
 
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.15, 46, 8), poleMat);
-      mast.position.y = 23;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.25, 48, 10), poleMat);
+      mast.position.y = 24;
       pylon.add(mast);
 
-      const head = new THREE.Mesh(new THREE.BoxGeometry(9.5, 5.2, 1.2), poleMat);
-      head.position.set(0, 46.5, 0.8);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(10.5, 5.6, 1.4), poleMat);
+      head.position.set(0, 48.2, 1.1);
       head.rotation.x = 0.28;
       pylon.add(head);
 
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 4.3), lampMat);
-      panel.position.set(0, 46.3, 1.5);
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 4.7), lampMat);
+      panel.position.set(0, 48.0, 1.86);
       panel.rotation.x = 0.28;
       pylon.add(panel);
 
-      // Subtle glowing halo sprite when lit
-      if (timeOfDay === 'night' || timeOfDay === 'dusk') {
-        const halo = new THREE.Mesh(
-          new THREE.CircleGeometry(7.2, 16),
+      // Soft volumetric light cone beams in High / Ultra during Night / Dusk!
+      if ((timeOfDay === 'night' || timeOfDay === 'dusk') && graphics !== 'low') {
+        const cone = new THREE.Mesh(
+          new THREE.ConeGeometry(16, 48, 16, 1, true),
           new THREE.MeshBasicMaterial({
-            color: '#fef08a',
+            color: timeOfDay === 'night' ? '#fef9c3' : '#fed7aa',
             transparent: true,
-            opacity: timeOfDay === 'night' ? 0.16 : 0.08,
+            opacity: timeOfDay === 'night' ? 0.045 : 0.028,
+            side: THREE.DoubleSide,
             depthWrite: false
           })
         );
-        halo.position.set(0, 46.3, 1.8);
-        pylon.add(halo);
+        cone.position.set(0, 32, 19);
+        cone.rotation.x = -0.82;
+        pylon.add(cone);
       }
 
       this.lightsGroup.add(pylon);
@@ -462,16 +509,16 @@ export class StadiumBuilder {
   }
 
   _addTrees(dist, count) {
-    const trunkMat = new THREE.MeshStandardMaterial({ color: '#5c4033', roughness: 0.9 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: '#166534', roughness: 0.85 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: '#5c4033', roughness: 0.92 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#1b5e20', roughness: 0.88 });
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + 0.12;
       if (Math.abs(Math.sin(a)) < 0.15) continue;
       const g = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 4.5, 6), trunkMat);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 4.5, 8), trunkMat);
       trunk.position.y = 2.25;
       g.add(trunk);
-      const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(3.2 + (i % 3) * 0.7, 0), leafMat);
+      const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(3.2 + (i % 3) * 0.7, 1), leafMat);
       canopy.position.y = 6.2;
       g.add(canopy);
       g.position.set(Math.sin(a) * (dist + (i % 2) * 3), 0, Math.cos(a) * (dist + (i % 2) * 3));
@@ -481,25 +528,26 @@ export class StadiumBuilder {
 
   _buildCrowdInstanced(startR, rows, count, yStart) {
     if (count <= 0) return;
-    const geo = new THREE.BoxGeometry(0.75, 1.35, 0.55);
+    // Capsule-like spectator silhouette (head + shoulders!) instead of flat cube!
+    const geo = new THREE.CapsuleGeometry(0.32, 0.78, 3, 6);
     const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
     const inst = new THREE.InstancedMesh(geo, mat, count);
     const colors = [
       new THREE.Color('#ef4444'),
-      new THREE.Color('#3b82f6'),
-      new THREE.Color('#fbbf24'),
+      new THREE.Color('#2563eb'),
+      new THREE.Color('#f59e0b'),
       new THREE.Color('#10b981'),
-      new THREE.Color('#f8fafc'),
+      new THREE.Color('#e2e8f0'),
       new THREE.Color('#f97316'),
-      new THREE.Color('#a855f7')
+      new THREE.Color('#8b5cf6')
     ];
 
     const dummy = new THREE.Object3D();
     for (let i = 0; i < count; i++) {
       const row = i % rows;
-      const angle = (i * 2.39996) % (Math.PI * 2); // golden-angle even distribution
-      const rad = startR + row * 2.9 + (Math.random() - 0.5) * 0.8;
-      const y = yStart + row * 2.5;
+      const angle = (i * 2.39996) % (Math.PI * 2);
+      const rad = startR + row * 2.95 + (Math.random() - 0.5) * 0.8;
+      const y = yStart + row * 2.6;
       dummy.position.set(Math.sin(angle) * rad, y, Math.cos(angle) * rad);
       dummy.lookAt(0, y, 0);
       dummy.updateMatrix();
@@ -514,7 +562,7 @@ export class StadiumBuilder {
   }
 
   triggerCrowdCheer(intensity = 1.0) {
-    this.crowdExcitement = Math.min(2.0, Math.max(this.crowdExcitement, intensity));
+    this.crowdExcitement = Math.min(2.2, Math.max(this.crowdExcitement, intensity));
   }
 
   spawnFireworks(center = new THREE.Vector3(0, 14, -18), bursts = 3) {
@@ -560,9 +608,9 @@ export class StadiumBuilder {
     this.trailPoints.visible = true;
     this.trailMat.color.set(colorHex);
     this.trailHistory.unshift(pos.clone());
-    if (this.trailHistory.length > 26) this.trailHistory.pop();
+    if (this.trailHistory.length > 28) this.trailHistory.pop();
     const arr = this.trailGeo.attributes.position.array;
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 28; i++) {
       const p = this.trailHistory[Math.min(i, this.trailHistory.length - 1)];
       arr[i * 3] = p.x;
       arr[i * 3 + 1] = p.y;
@@ -572,12 +620,11 @@ export class StadiumBuilder {
   }
 
   update(dt, elapsed) {
-    // Animate crowd bouncing on excitement!
     if (this.crowdMesh && this.crowdBase.length) {
       const excite = this.crowdExcitement;
       if (excite > 0.02 || Math.floor(elapsed * 20) % 2 === 0) {
-        const amp = 0.06 + excite * 0.55;
-        const speed = 3.2 + excite * 6.5;
+        const amp = 0.06 + excite * 0.62;
+        const speed = 3.2 + excite * 6.8;
         const dummy = new THREE.Object3D();
         const step = excite > 0.1 ? 1 : 4;
         for (let i = 0; i < this.crowdBase.length; i += step) {
@@ -590,10 +637,9 @@ export class StadiumBuilder {
         }
         this.crowdMesh.instanceMatrix.needsUpdate = true;
       }
-      this.crowdExcitement = Math.max(0, this.crowdExcitement - dt * 0.52);
+      this.crowdExcitement = Math.max(0, this.crowdExcitement - dt * 0.50);
     }
 
-    // Fireworks update
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;

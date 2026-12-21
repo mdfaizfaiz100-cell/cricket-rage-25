@@ -47,6 +47,8 @@ export class HudUI {
         <div class="scoreboard" id="hud-sb"></div>
         <div class="hud-top-right">
           <div class="hud-mini-btns">
+            <span class="replay-bug hidden" id="hud-replay-bug">● REPLAY</span>
+            <button class="icon-btn" id="hud-cam" title="Switch Batting Camera">🎥 CAM</button>
             <button class="icon-btn" id="hud-pause">⏸</button>
           </div>
           <div class="radar-wrap">
@@ -83,6 +85,10 @@ export class HudUI {
 
     this.radarCtx = this.root.querySelector('#radar-canvas').getContext('2d');
     this.root.querySelector('#hud-pause').onclick = () => this.app.engine.togglePause();
+    this.root.querySelector('#hud-cam').onclick = () => {
+      const preset = this.app.cameraCtrl.toggleBattingView();
+      this.showBanner(preset === 'closeup' ? 'CLOSE-UP CAMERA' : 'BROADCAST CAMERA', 'info');
+    };
     this.root.querySelector('#pause-resume').onclick = () => this.app.engine.togglePause();
     this.root.querySelector('#pause-resume-x').onclick = () => this.app.engine.togglePause();
     this.root.querySelector('#pause-menu').onclick = () => this.app.returnToMenu();
@@ -95,9 +101,13 @@ export class HudUI {
     const pm = this.root.querySelector('#hud-pause-modal');
     if (pm) pm.classList.toggle('hidden', h.state !== 'PAUSED');
 
+    // Replay TV bug badge
+    const rb = this.root.querySelector('#hud-replay-bug');
+    if (rb) rb.classList.toggle('hidden', !h.isReplaying);
+
     // Scoreboard HTML (only rebuild when values actually change — zero DOM thrash!)
     const sb = this.root.querySelector('#hud-sb');
-    const sbKey = `${h.runs}|${h.wickets}|${h.overs}|${h.freeHit}|${h.thisOver.join(',')}|${h.striker?.name}|${h.striker?.runs}|${h.striker?.balls}|${h.bowler?.name}|${h.bowler?.wickets}|${h.bowler?.runs}|${h.targetsHit}|${h.target}`;
+    const sbKey = `${h.runs}|${h.wickets}|${h.overs}|${h.freeHit}|${h.thisOver.join(',')}|${h.striker?.name}|${h.striker?.runs}|${h.striker?.balls}|${h.nonStriker?.name}|${h.nonStriker?.runs}|${h.bowler?.name}|${h.bowler?.wickets}|${h.bowler?.runs}|${h.targetsHit}|${h.target}`;
     if (sb && sbKey !== this.lastSbKey) {
       this.lastSbKey = sbKey;
       const targetStr = h.isTargetMode
@@ -112,7 +122,7 @@ export class HudUI {
         <div class="sb-team-bar" style="background:${h.battingColor}"></div>
         <div class="sb-main">
           <div class="sb-score-line">
-            <span class="sb-team">${h.battingShort}</span>
+            <span class="sb-team">${h.battingShort} <small style="color:var(--muted);font-size:12px">vs ${h.bowlingShort}</small></span>
             <span class="sb-score">${h.runs}/${h.wickets}</span>
             <span class="sb-overs">(${h.overs})</span>
           </div>
@@ -125,9 +135,9 @@ export class HudUI {
         </div>
         <div class="sb-details">
           ${h.freeHit ? `<span class="sb-freehit">FREE HIT!</span>` : ''}
-          <strong>${h.striker?.name || 'Bat'}* ${h.striker?.runs ?? 0} (${h.striker?.balls ?? 0}) · ${h.striker?.hand === 'L' ? 'LHB' : 'RHB'}</strong>
+          <strong>${h.striker?.name || 'Bat'}* ${h.striker?.runs ?? 0} (${h.striker?.balls ?? 0}) · ${h.nonStriker?.name || ''} ${h.nonStriker?.runs ?? 0} (${h.nonStriker?.balls ?? 0})</strong>
           <span class="sb-sub">${targetStr}${h.rrr ? ` · RRR ${h.rrr}` : ''}</span>
-          <span style="color:var(--muted)">${h.bowler?.name || 'Bowl'} ${h.bowler?.wickets ?? 0}-${h.bowler?.runs ?? 0}</span>
+          <span style="color:var(--muted)">🎯 ${h.bowler?.name || 'Bowl'} ${h.bowler?.wickets ?? 0}-${h.bowler?.runs ?? 0}</span>
         </div>
       `;
     }
