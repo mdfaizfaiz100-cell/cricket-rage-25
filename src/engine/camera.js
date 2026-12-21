@@ -15,6 +15,14 @@ export class CameraController {
     this.shakeIntensity = 0;
     this.angle = 0;
     this.replayAngle = 0;
+    this.baseFov = camera.fov || 48;
+    this.fovPunchTarget = this.baseFov;
+    this.fovPunchTimer = 0;
+  }
+
+  punchFOV(targetFov = 41, duration = 0.45) {
+    this.fovPunchTarget = targetFov;
+    this.fovPunchTimer = duration;
   }
 
   setMode(mode) {
@@ -129,6 +137,16 @@ export class CameraController {
       this.camera.position.y += (Math.random() - 0.5) * s;
     } else {
       this.shakeIntensity = 0;
+    }
+
+    // Dynamic broadcast lens FOV zoom punch on big crunched shots!
+    if (this.fovPunchTimer > 0) {
+      this.fovPunchTimer -= dt;
+      this.camera.fov += (this.fovPunchTarget - this.camera.fov) * Math.min(1, dt * 14);
+      this.camera.updateProjectionMatrix();
+    } else if (Math.abs(this.camera.fov - this.baseFov) > 0.05) {
+      this.camera.fov += (this.baseFov - this.camera.fov) * Math.min(1, dt * 4.5);
+      this.camera.updateProjectionMatrix();
     }
 
     this.camera.lookAt(this.currentLook);

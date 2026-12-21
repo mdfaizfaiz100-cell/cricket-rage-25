@@ -247,10 +247,18 @@ export const VENUES = {
   }
 };
 
+export const DIFFICULTY_LEVELS = [
+  { id: 'rookie', label: 'Rookie (Easy)', short: 'ROOKIE', value: 0.28, color: '#10b981', desc: 'Slower pace · Huge sweet spot' },
+  { id: 'amateur', label: 'Amateur (Medium)', short: 'AMATEUR', value: 0.52, color: '#38bdf8', desc: 'Balanced speed · Fair fielding' },
+  { id: 'pro', label: 'Pro (Hard)', short: 'PRO', value: 0.76, color: '#f59e0b', desc: 'Fast swing & spin · Sharp catches' },
+  { id: 'legend', label: 'Legend (Extreme)', short: 'LEGEND', value: 0.95, color: '#ff3b30', desc: '150 km/h · Elite yorkers & fielders' }
+];
+
 export const CAREER_LEVELS = [
   {
     level: 1,
     id: 'street',
+    diffTag: 'ROOKIE · EASY',
     title: 'Street Cricket',
     subtitle: 'Small gully ground · Easy bowling · Learn timing',
     venue: 'street',
@@ -268,6 +276,7 @@ export const CAREER_LEVELS = [
   {
     level: 2,
     id: 'club',
+    diffTag: 'AMATEUR · MEDIUM',
     title: 'Club Cricket',
     subtitle: 'Park ground · Medium pace AI · Rotating fields',
     venue: 'club',
@@ -285,6 +294,7 @@ export const CAREER_LEVELS = [
   {
     level: 3,
     id: 'state',
+    diffTag: 'SEMI-PRO · NORMAL',
     title: 'State Championship',
     subtitle: 'Regional stadium · Faster pace & spin turn',
     venue: 'state',
@@ -302,6 +312,7 @@ export const CAREER_LEVELS = [
   {
     level: 4,
     id: 'national',
+    diffTag: 'PRO · HARD',
     title: 'National Challenge',
     subtitle: 'Floodlit arena · Yorkers, bouncers & swing',
     venue: 'national',
@@ -319,6 +330,7 @@ export const CAREER_LEVELS = [
   {
     level: 5,
     id: 'world',
+    diffTag: 'LEGEND · EXTREME',
     title: 'World Cricket Final',
     subtitle: 'Packed giant bowl · Elite AI · Trophy awaits!',
     venue: 'world',

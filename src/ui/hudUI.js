@@ -107,7 +107,7 @@ export class HudUI {
 
     // Scoreboard HTML (only rebuild when values actually change — zero DOM thrash!)
     const sb = this.root.querySelector('#hud-sb');
-    const sbKey = `${h.runs}|${h.wickets}|${h.overs}|${h.freeHit}|${h.thisOver.join(',')}|${h.striker?.name}|${h.striker?.runs}|${h.striker?.balls}|${h.nonStriker?.name}|${h.nonStriker?.runs}|${h.bowler?.name}|${h.bowler?.wickets}|${h.bowler?.runs}|${h.targetsHit}|${h.target}`;
+    const sbKey = `${h.runs}|${h.wickets}|${h.overs}|${h.freeHit}|${h.thisOver.join(',')}|${h.striker?.name}|${h.striker?.runs}|${h.striker?.balls}|${h.nonStriker?.name}|${h.nonStriker?.runs}|${h.bowler?.name}|${h.bowler?.wickets}|${h.bowler?.runs}|${h.targetsHit}|${h.target}|${h.difficultyTag}`;
     if (sb && sbKey !== this.lastSbKey) {
       this.lastSbKey = sbKey;
       const targetStr = h.isTargetMode
@@ -122,7 +122,7 @@ export class HudUI {
         <div class="sb-team-bar" style="background:${h.battingColor}"></div>
         <div class="sb-main">
           <div class="sb-score-line">
-            <span class="sb-team">${h.battingShort} <small style="color:var(--muted);font-size:12px">vs ${h.bowlingShort}</small></span>
+            <span class="sb-team">${h.battingShort} <small style="color:var(--muted);font-size:12px">vs ${h.bowlingShort} · ${h.difficultyTag || 'AMATEUR'}</small></span>
             <span class="sb-score">${h.runs}/${h.wickets}</span>
             <span class="sb-overs">(${h.overs})</span>
           </div>

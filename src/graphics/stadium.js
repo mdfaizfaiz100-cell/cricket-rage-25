@@ -32,9 +32,11 @@ export class StadiumBuilder {
     this.currentVenue = null;
     this.currentTime = 'night';
 
-    // Fireworks particle system
+    // Fireworks / impact / turf dust particle system
     this.particles = [];
     this.particleGeo = new THREE.SphereGeometry(0.28, 6, 6);
+    this.sparkGeo = new THREE.SphereGeometry(0.065, 5, 5);
+    this.shockRings = [];
     this.particleGroup = new THREE.Group();
     this.scene.add(this.particleGroup);
 
@@ -593,6 +595,50 @@ export class StadiumBuilder {
     }
   }
 
+  spawnImpactBurst(center, quality = 'perfect', isLoft = false) {
+    // Crisp bat-ball contact shock-ring + flying willow chalk / golden sparks!
+    const col = quality === 'perfect' ? (isLoft ? '#ffb703' : '#fde047') : quality === 'good' ? '#38bdf8' : '#e2e8f0';
+    const ringGeo = new THREE.RingGeometry(0.12, 0.24, 24);
+    const ringMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.copy(center);
+    ring.rotation.x = Math.PI * 0.15;
+    this.particleGroup.add(ring);
+    this.shockRings.push({ mesh: ring, life: 0.34, maxLife: 0.34 });
+
+    const count = quality === 'perfect' ? (isLoft ? 20 : 14) : 8;
+    const mat = new THREE.MeshBasicMaterial({ color: col });
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(this.sparkGeo, mat);
+      m.position.copy(center);
+      const a = Math.random() * Math.PI * 2;
+      const spd = (quality === 'perfect' ? 5.5 : 3.2) + Math.random() * 5.5;
+      this.particleGroup.add(m);
+      this.particles.push({
+        mesh: m,
+        vel: new THREE.Vector3(Math.cos(a) * spd, (Math.random() - 0.15) * 6.5, -Math.abs(Math.sin(a) * spd) - 2),
+        life: 0.28 + Math.random() * 0.24
+      });
+    }
+  }
+
+  spawnTurfDust(pos, intensity = 0.7) {
+    const mat = new THREE.MeshBasicMaterial({ color: '#cbb38a', transparent: true, opacity: 0.55 });
+    const count = Math.max(3, Math.round(6 * intensity));
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(this.sparkGeo, mat);
+      m.position.set(pos.x, 0.08, pos.z);
+      const a = Math.random() * Math.PI * 2;
+      const spd = 1.4 + Math.random() * 2.2 * intensity;
+      this.particleGroup.add(m);
+      this.particles.push({
+        mesh: m,
+        vel: new THREE.Vector3(Math.cos(a) * spd, 1.8 + Math.random() * 2.6 * intensity, Math.sin(a) * spd),
+        life: 0.34 + Math.random() * 0.22
+      });
+    }
+  }
+
   updateScoreboard(info) {
     this.scoreboard.update(info);
   }
@@ -638,6 +684,20 @@ export class StadiumBuilder {
         this.crowdMesh.instanceMatrix.needsUpdate = true;
       }
       this.crowdExcitement = Math.max(0, this.crowdExcitement - dt * 0.50);
+    }
+
+    for (let i = this.shockRings.length - 1; i >= 0; i--) {
+      const r = this.shockRings[i];
+      r.life -= dt;
+      const t = 1 - Math.max(0, r.life / r.maxLife);
+      r.mesh.scale.setScalar(1 + t * 4.5);
+      r.mesh.material.opacity = Math.max(0, (1 - t) * 0.9);
+      if (r.life <= 0) {
+        this.particleGroup.remove(r.mesh);
+        r.mesh.geometry.dispose();
+        r.mesh.material.dispose();
+        this.shockRings.splice(i, 1);
+      }
     }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {

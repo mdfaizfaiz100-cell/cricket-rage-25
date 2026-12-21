@@ -1,6 +1,6 @@
 // Main Menu & All Mode Selection Screens (Play Now, Career, Tournament, Practice, Rage, Settings, Profile)
 
-import { TEAMS, VENUES, CAREER_LEVELS, RAGE_CHALLENGES } from '../data/constants.js';
+import { TEAMS, VENUES, CAREER_LEVELS, RAGE_CHALLENGES, DIFFICULTY_LEVELS } from '../data/constants.js';
 import { persistSave, resetSave } from '../data/storage.js';
 
 export class MenuUI {
@@ -92,6 +92,7 @@ export class MenuUI {
     let overs = 2;
     let timeOfDay = save.settings.timeOfDay || 'night';
     let venueId = 'world';
+    let difficulty = DIFFICULTY_LEVELS[0].value; // start approachable on Rookie, switchable up to Legend!
 
     const render = () => {
       this.root.innerHTML = `
@@ -135,6 +136,12 @@ export class MenuUI {
                 ${[2, 5, 10].map((o) => `<button class="chip-btn ${o === overs ? 'active' : ''}" data-overs="${o}">${o} Overs</button>`).join('')}
               </div>
             </div>
+            <div class="field-group">
+              <label>Difficulty Level</label>
+              <div class="pill-row">
+                ${DIFFICULTY_LEVELS.map((d) => `<button class="chip-btn ${d.value === difficulty ? 'active' : ''}" data-diff="${d.value}" title="${d.desc}">${d.short}</button>`).join('')}
+              </div>
+            </div>
             <button class="btn-primary" id="qm-toss">Proceed to Coin Toss</button>
           </div>
         </div>
@@ -152,6 +159,9 @@ export class MenuUI {
       this.root.querySelectorAll('[data-overs]').forEach((b) => {
         b.onclick = () => { overs = Number(b.dataset.overs); render(); };
       });
+      this.root.querySelectorAll('[data-diff]').forEach((b) => {
+        b.onclick = () => { difficulty = Number(b.dataset.diff); render(); };
+      });
       this._bind('#qm-toss', () => {
         this.app.sound.playUI('select');
         this.app.showCoinToss({
@@ -161,7 +171,7 @@ export class MenuUI {
           overs,
           venueId,
           timeOfDay,
-          difficulty: 0.58
+          difficulty
         });
       });
     };
@@ -189,7 +199,7 @@ export class MenuUI {
               return `
                 <div class="level-card ${isUnlocked ? '' : 'locked'}">
                   <div class="level-badge ${lvl.isFinal ? 'rage' : stars > 0 ? 'done' : ''}">
-                    LEVEL ${lvl.level}${lvl.isFinal ? ' · FINAL' : ''}
+                    LEVEL ${lvl.level} · ${lvl.diffTag || (lvl.isFinal ? 'FINAL' : '')}
                   </div>
                   <h3>${lvl.title}</h3>
                   <p>${lvl.subtitle}<br/><br/><strong>Target:</strong> ${lvl.target} in ${lvl.overs} ov vs ${opp?.short || 'OPP'}<br/><strong>Wickets:</strong> ${lvl.wickets}</p>

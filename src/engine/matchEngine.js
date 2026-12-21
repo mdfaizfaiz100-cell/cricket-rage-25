@@ -701,7 +701,7 @@ export class MatchEngine {
     this.ball.hitByBat = true;
     this.ball.bouncedAfterHit = false;
     this.ball.flightTime = 0;
-    this.ball.trailColor = res.quality === 'perfect' ? '#ffb703' : loft ? '#38bdf8' : '#ffffff';
+    this.ball.trailColor = res.quality === 'perfect' ? (loft ? '#ff6b00' : '#ffb703') : loft ? '#38bdf8' : '#ffffff';
 
     this.isLoftHit = loft && res.vy > 7.5 && res.quality !== 'edge';
     this.aimArrow.visible = false;
@@ -709,12 +709,28 @@ export class MatchEngine {
 
     const power = res.quality === 'perfect' ? 1.0 : res.quality === 'good' ? 0.8 : 0.45;
     this.sound.playBatHit(power, res.quality);
+    // Explosive real bat-ball impact burst right at sweet spot!
+    this.stadium.spawnImpactBurst(new THREE.Vector3(this.ball.x, this.ball.y, this.ball.z), res.quality, this.isLoftHit);
+
     if (res.quality === 'perfect') {
-      this.cameraCtrl.addShake(loft ? 0.32 : 0.14, 0.22);
-      this.hitStopTimer = loft ? 0.045 : 0.022; // juicy sweet-spot hit-stop!
+      this.cameraCtrl.addShake(loft ? 0.36 : 0.16, 0.28);
+      this.cameraCtrl.punchFOV(loft ? 40 : 43, loft ? 0.50 : 0.34);
+      this.hitStopTimer = loft ? 0.055 : 0.028; // crisp sweet-spot hit-stop!
+    } else if (res.quality === 'good' && loft) {
+      this.cameraCtrl.punchFOV(44, 0.30);
     }
 
-    this._showBanner(res.timingLabel, res.quality === 'perfect' ? 'gold' : res.quality === 'edge' ? 'warn' : 'info');
+    const shotLabelMap = {
+      straight: 'STRAIGHT DRIVE',
+      cover: 'COVER DRIVE',
+      pull: 'PULL SHOT',
+      hook: 'HOOK SHOT',
+      sweep: 'SWEEP SHOT',
+      defensive: 'SOLID BLOCK',
+      loft: 'LOFTED DRIVE'
+    };
+    const shotName = shotLabelMap[shotType] || 'SHOT';
+    this._showBanner(`${shotName} · ${res.timingLabel}`, res.quality === 'perfect' ? 'gold' : res.quality === 'edge' ? 'warn' : 'info');
     this.state = 'BALL_IN_PLAY';
     this.cameraCtrl.setMode('follow');
 
@@ -1083,7 +1099,8 @@ export class MatchEngine {
       lastUmpireSignal: this.umpireSignalTimer > 0 ? this.lastUmpireSignal : null,
       practiceRole: m.practiceRole,
       isReplaying: !!this.isReplaying,
-      battingCamPreset: this.cameraCtrl.battingPreset
+      battingCamPreset: this.cameraCtrl.battingPreset,
+      difficultyTag: m.difficulty >= 0.88 ? 'LEGEND' : m.difficulty >= 0.68 ? 'PRO' : m.difficulty >= 0.44 ? 'AMATEUR' : 'ROOKIE'
     };
   }
 
@@ -1199,6 +1216,7 @@ export class MatchEngine {
         if (evt) {
           if (evt.event === 'bounce') {
             this.sound.playBounce(evt.intensity);
+            this.stadium.spawnTurfDust(this.ball, evt.intensity);
           } else if (evt.event === 'stumps_hit') {
             this.strikerStumps.triggerHit(this.ball);
             this.sound.playStumps();
@@ -1252,6 +1270,7 @@ export class MatchEngine {
         if (evt) {
           if (evt.event === 'bounce') {
             this.sound.playBounce(evt.intensity);
+            this.stadium.spawnTurfDust(this.ball, evt.intensity * 1.15);
             // Check Rage Target Zone HIT on first outfield landing!
             if (this.match.rageChallenge?.isTargetMode && this.targetZone.group.visible && !this.ball.targetHitThisBall) {
               const distT = Math.hypot(
