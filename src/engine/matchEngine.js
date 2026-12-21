@@ -34,6 +34,7 @@ import {
   updateFieldersAI,
   computeThrowToStumps
 } from './ai.js';
+import { BattingAnimator } from './battingAnimator.js';
 
 export class MatchEngine {
   constructor(deps) {
@@ -144,6 +145,7 @@ export class MatchEngine {
 
     // Batting / bowling dynamic params
     this.batsmanX = 0;
+    this.battingAnim = new BattingAnimator();
     this.shotSwung = false;
     this.shotAnimTime = 0;
     this.shotAnimType = 'straight';
@@ -365,6 +367,7 @@ export class MatchEngine {
     const hand = this._currentStrikerHand();
     // Realistic leg-stump guard so off-stump & middle-stump are clearly visible
     this.batsmanX = hand === 'L' ? 0.34 : -0.34;
+    this.battingAnim.reset();
     this.batsmanModel.setHand(hand);
     this.batsmanModel.setIdlePose();
     this.batsmanModel.root.position.set(this.batsmanX, 0, STRIKER_CREASE_Z - 0.1);
@@ -494,6 +497,7 @@ export class MatchEngine {
       this.state = 'BOWLER_RUNUP';
       this.cameraCtrl.setMode('runup');
       this.runupProgress = 0;
+      this.battingAnim.startBacklift();
       this.sound.playUI('select');
       return;
     }
@@ -662,8 +666,12 @@ export class MatchEngine {
     const maxLateral = easyAssist ? 2.15 : 1.45;
     const timingMiss = Math.abs(timingError) > maxTimingMiss;
 
+    // Start smooth multi-phase biomechanical batting animation (stride -> contact -> follow-through -> recover)!
+    const effectiveShot = loft && shotType === 'straight' ? 'loft' : shotType;
+    this.battingAnim.playShot(effectiveShot, 'perfect');
+
     if (!aiOverride && (timingMiss || lateralGap > maxLateral)) {
-      this._showBanner(timingError < 0 ? 'TOO EARLY · MISS' : 'BEATEN!', 'info');
+      this._showBanner(timingError < 0 ? 'POOR · TOO EARLY' : 'BEATEN!', 'info');
       this.sound.playUI('click');
       return;
     }
@@ -678,6 +686,14 @@ export class MatchEngine {
       powerBonus: this.match.freeHit ? 1.08 : 1.0,
       easyAssist: !aiOverride && easyAssist
     });
+
+    // Snap contact cleanly to exact impact frame so willow blade physically strikes the ball!
+    this.battingAnim.shotTime = this.battingAnim.shotDuration * 0.36;
+    this.battingAnim.update(0.016, this.elapsed, this.batsmanModel, this.batsmanX, STRIKER_CREASE_Z - 0.1, this._currentStrikerHand());
+    this.ball.z = Math.min(STRIKER_CREASE_Z - 0.25, Math.max(STRIKER_CREASE_Z - 0.85, this.ball.z));
+    this.ball.x = this.batsmanX * 0.4 + this.ball.x * 0.6;
+    this.ball.y = Math.max(0.32, Math.min(1.55, this.ball.y));
+    this.ballMesh.position.set(this.ball.x, this.ball.y, this.ball.z);
 
     this.ball.vx = res.vx;
     this.ball.vy = res.vy;
@@ -1113,6 +1129,7 @@ export class MatchEngine {
       if (this.stateTimer <= 0) {
         this.state = 'BOWLER_RUNUP';
         this.runupProgress = 0;
+        this.battingAnim.startBacklift();
       }
     } else if (this.state === 'BOWLING_AIM') {
       // Move pitch marker via arrows/WASD! (Bowling camera looks +Z, so screen right is -X)
@@ -1425,41 +1442,9 @@ export class MatchEngine {
   }
 
   _updateCharacterAnimations(dt) {
-    // Batting swing animation aligned with authentic side-on stance!
-    if (this.shotAnimTime > 0) {
-      this.shotAnimTime -= dt;
-      const t = 1 - Math.max(0, this.shotAnimTime / 0.48); // 0..1
-      const swing = Math.sin(t * Math.PI);
-      const s = this._currentStrikerHand() === 'L' ? -1 : 1;
-      const isLoft = this.shotAnimType === 'loft' || this.shotAnimType === 'hook';
-      const isSweep = this.shotAnimType === 'sweep';
-      const isPull = this.shotAnimType === 'pull' || this.shotAnimType === 'hook';
-      // Step front foot forward toward the pitch & rotate shoulders through the ball
-      this.batsmanModel.hips.rotation.y = s * (-1.18 + swing * (isPull ? 1.85 : 1.35));
-      this.batsmanModel.hips.rotation.x = isSweep ? 0.48 * swing : isLoft ? -0.14 * swing : 0.24 * swing;
-      this.batsmanModel.headGroup.rotation.y = s * (1.06 - swing * 0.65);
-      this.batsmanModel.root.position.z = STRIKER_CREASE_Z - 0.1 - (isPull ? -0.15 : 0.42) * swing;
-      if (s > 0) {
-        this.batsmanModel.rightArm.rotation.x = -0.78 - swing * (isLoft ? 2.1 : 1.5);
-        this.batsmanModel.leftArm.rotation.x = -0.92 - swing * (isLoft ? 1.9 : 1.3);
-        this.batsmanModel.leftLeg.rotation.x = -0.20 - swing * 0.35;
-      } else {
-        this.batsmanModel.leftArm.rotation.x = -0.78 - swing * (isLoft ? 2.1 : 1.5);
-        this.batsmanModel.rightArm.rotation.x = -0.92 - swing * (isLoft ? 1.9 : 1.3);
-        this.batsmanModel.rightLeg.rotation.x = -0.20 - swing * 0.35;
-      }
-      if (this.batsmanModel.batPivot) {
-        this.batsmanModel.batPivot.rotation.set(-0.18 + swing * 0.65, 0, s * (0.22 - swing * 0.55));
-      }
-    } else if (!this.running.active) {
-      // Gentle athletic stance bounce & bat tap
-      const tap = Math.sin(this.elapsed * 3.8);
-      this.batsmanModel.hips.position.y = 0.85 + tap * 0.015;
-      this.batsmanModel.root.position.z = STRIKER_CREASE_Z - 0.1;
-      if (this.batsmanModel.batPivot) {
-        const s = this._currentStrikerHand() === 'L' ? -1 : 1;
-        this.batsmanModel.batPivot.rotation.set(-0.18 + Math.max(0, tap) * 0.12, 0, s * 0.22);
-      }
+    // Full-body blended biomechanical batting animation (idle / backlift / 7 unique shots / recovery)!
+    if (!this.running.active) {
+      this.battingAnim.update(dt, this.elapsed, this.batsmanModel, this.batsmanX, STRIKER_CREASE_Z - 0.1, this._currentStrikerHand());
     }
 
     // Fielder sprint / dive animations

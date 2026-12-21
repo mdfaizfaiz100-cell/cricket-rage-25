@@ -274,6 +274,25 @@ export function computeShotVelocity(opts) {
   const perfWin = easyAssist ? 0.11 : 0.06;
   const goodWin = easyAssist ? 0.21 : 0.135;
   const earlyWin = easyAssist ? 0.30 : 0.22;
+
+  // Matchup factor: authentic shot selection rewards reading pitch length & pace!
+  const bounceZ = ball.pitchBouncePos ? ball.pitchBouncePos.z : 4.0;
+  let matchupBonus = 1.0;
+  if ((shotType === 'straight' || shotType === 'cover') && bounceZ >= 3.2 && bounceZ <= 7.2) {
+    matchupBonus = 1.08; // half-volley / good-length drive zone!
+  } else if ((shotType === 'pull' || shotType === 'hook') && bounceZ < 2.2) {
+    matchupBonus = 1.12; // short-pitched bouncer crunched!
+  } else if ((shotType === 'pull' || shotType === 'hook') && bounceZ > 7.2) {
+    matchupBonus = 0.78; // trying to pull a full yorker -> mistimed!
+  } else if (shotType === 'sweep' && (ball.bowlerType === 'offspin' || ball.bowlerType === 'legspin')) {
+    matchupBonus = 1.10; // sweeps love spin!
+  } else if (shotType === 'defensive' && bounceZ > 7.0) {
+    matchupBonus = 1.05; // solid yorker defense!
+  }
+
+  // Natural pace transfer from fast bowling (extra ping off the middle!)
+  const paceFactor = 0.94 + Math.min(0.14, Math.max(0, ((ball.speedKmh || 120) - 85) / 480));
+
   let quality = 'good';
   let powerMult = 1.0;
   let elevDeg = loft ? 32 : 4;
@@ -283,62 +302,57 @@ export function computeShotVelocity(opts) {
     quality = 'perfect';
     powerMult = 1.20;
     elevDeg = loft ? 35 : 3;
-    angleJitter = (Math.random() - 0.5) * 0.05;
+    angleJitter = (Math.random() - 0.5) * 0.04;
   } else if (absErr <= goodWin) {
     quality = 'good';
     powerMult = 0.98;
     elevDeg = loft ? 33 : 5;
-    angleJitter = (Math.random() - 0.5) * 0.12;
+    angleJitter = (Math.random() - 0.5) * 0.11;
   } else if (absErr <= earlyWin) {
     quality = timingError < 0 ? 'early' : 'late';
-    powerMult = easyAssist ? 0.76 : 0.68;
-    elevDeg = loft ? (easyAssist ? 42 : 48) : 14; // mistimed lofts pop up more in Pro
-    angleJitter = (timingError < 0 ? -0.28 : 0.28) + (Math.random() - 0.5) * 0.16;
+    powerMult = easyAssist ? 0.74 : 0.65;
+    elevDeg = loft ? (easyAssist ? 42 : 49) : 14;
+    angleJitter = (timingError < 0 ? -0.26 : 0.26) + (Math.random() - 0.5) * 0.15;
   } else {
     quality = 'edge';
-    powerMult = 0.42;
-    elevDeg = 28 + Math.random() * 24;
-    // Edge flies behind toward slip / keeper
     const edgeSign = batsmanHand === 'L' ? -1 : 1;
     const edgeAngle = Math.PI - edgeSign * (0.28 + Math.random() * 0.55);
     const speed = 13 + Math.random() * 8;
-    const elev = (elevDeg * Math.PI) / 180;
+    const elev = ((28 + Math.random() * 24) * Math.PI) / 180;
     return {
       vx: Math.sin(edgeAngle) * Math.cos(elev) * speed,
       vy: Math.sin(elev) * speed,
       vz: -Math.cos(edgeAngle) * Math.cos(elev) * speed,
       quality,
-      timingLabel: timingError < 0 ? 'TOO EARLY' : 'EDGED!'
+      timingLabel: timingError < 0 ? 'POOR · TOO EARLY' : 'POOR · EDGED!'
     };
   }
 
-  // Shot-specific tuning
+  // Shot-specific tuning matching real bat face angle & trajectory
   let baseSpeed = 24.5;
   let targetAngle = aimAngle + angleJitter;
 
   if (shotType === 'defensive') {
-    baseSpeed = 6.5;
+    baseSpeed = 5.8;
     elevDeg = 2;
-    powerMult = 0.8;
+    powerMult = 0.75;
   } else if (shotType === 'straight') {
     baseSpeed = loft ? 28.8 : 26.2;
   } else if (shotType === 'cover') {
     baseSpeed = loft ? 28.2 : 25.8;
   } else if (shotType === 'pull') {
     baseSpeed = loft ? 29.0 : 26.5;
-    if (ball.pitchBouncePos && ball.pitchBouncePos.z < 1.5) powerMult *= 1.08;
   } else if (shotType === 'hook') {
     baseSpeed = 29.4;
     elevDeg = quality === 'perfect' ? 34 : 44;
   } else if (shotType === 'sweep') {
-    baseSpeed = loft ? 26.8 : 24.0;
-    if (ball.bowlerType === 'offspin' || ball.bowlerType === 'legspin') powerMult *= 1.1;
+    baseSpeed = loft ? 26.8 : 24.2;
   } else if (shotType === 'loft') {
-    baseSpeed = 30.8;
+    baseSpeed = 31.0;
     elevDeg = quality === 'perfect' ? 34 : quality === 'good' ? 38 : 50;
   }
 
-  const speed = baseSpeed * powerMult * powerBonus;
+  const speed = baseSpeed * powerMult * powerBonus * matchupBonus * paceFactor;
   const elev = (elevDeg * Math.PI) / 180;
 
   return {
@@ -348,11 +362,11 @@ export function computeShotVelocity(opts) {
     quality,
     timingLabel:
       quality === 'perfect'
-        ? 'PERFECT!'
+        ? 'PERFECT TIMING!'
         : quality === 'good'
         ? 'GOOD TIMING'
         : timingError < 0
-        ? 'EARLY'
-        : 'LATE'
+        ? 'POOR · EARLY'
+        : 'POOR · LATE'
   };
 }
