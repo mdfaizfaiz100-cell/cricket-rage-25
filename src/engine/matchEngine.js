@@ -14,12 +14,19 @@ import {
   pickCommentary
 } from '../data/constants.js';
 import {
-  createPlayerModel,
   createStumpsSet,
   createPitchMarker,
   createTargetZoneRing,
   createTrophyMesh
 } from '../graphics/models.js';
+import {
+  createCharacter,
+  updateFacialAnimation,
+  solveBatHandAttachment,
+  updateFastBowlerAnimation,
+  updateSpinBowlerAnimation,
+  updateFielderMotion
+} from '../graphics/characters.js';
 import { createBallTextures } from '../graphics/textures.js';
 import {
   createBallState,
@@ -102,22 +109,26 @@ export class MatchEngine {
     this.aimArrow.position.set(0, 0, STRIKER_CREASE_Z);
     this.actorsGroup.add(this.aimArrow);
 
-    // Characters
-    this.batsmanModel = createPlayerModel({ role: 'batsman', seed: 1 });
-    this.nonStrikerModel = createPlayerModel({ role: 'batsman', seed: 2 });
-    this.bowlerModel = createPlayerModel({ role: 'bowler', seed: 3 });
-    this.keeperModel = createPlayerModel({ role: 'keeper', seed: 4 });
-    this.umpireModel = createPlayerModel({ role: 'umpire', seed: 5 });
+    // Separate Dedicated 3D Skeletal Character Models for Every Role!
+    this.batsmanModel = createCharacter('batsman', { seed: 1 });
+    this.nonStrikerModel = createCharacter('batsman', { seed: 2 });
+    this.fastBowlerModel = createCharacter('fast_bowler', { seed: 3 });
+    this.spinBowlerModel = createCharacter('spin_bowler', { seed: 8 });
+    this.spinBowlerModel.root.visible = false;
+    this.bowlerModel = this.fastBowlerModel;
+    this.keeperModel = createCharacter('keeper', { seed: 4 });
+    this.umpireModel = createCharacter('umpire', { seed: 5 });
 
     this.actorsGroup.add(this.batsmanModel.root);
     this.actorsGroup.add(this.nonStrikerModel.root);
-    this.actorsGroup.add(this.bowlerModel.root);
+    this.actorsGroup.add(this.fastBowlerModel.root);
+    this.actorsGroup.add(this.spinBowlerModel.root);
     this.actorsGroup.add(this.keeperModel.root);
     this.actorsGroup.add(this.umpireModel.root);
 
     this.fielders = [];
     for (let i = 0; i < 9; i++) {
-      const model = createPlayerModel({ role: 'fielder', seed: 10 + i });
+      const model = createCharacter('fielder', { seed: 10 + i });
       this.actorsGroup.add(model.root);
       this.fielders.push({
         model,
@@ -329,7 +340,12 @@ export class MatchEngine {
     this.batsmanModel.setColors(bat.primary, bat.secondary);
     this.nonStrikerModel.setColors(bat.primary, bat.secondary);
     this.batsmanModel.setHand(this._currentStrikerHand());
-    this.bowlerModel.setColors(bowl.primary, bowl.secondary);
+    this.fastBowlerModel.setColors(bowl.primary, bowl.secondary);
+    this.spinBowlerModel.setColors(bowl.primary, bowl.secondary);
+    const isSpin = this.selectedBowlerType === 'offspin' || this.selectedBowlerType === 'legspin';
+    this.fastBowlerModel.root.visible = !isSpin;
+    this.spinBowlerModel.root.visible = isSpin;
+    this.bowlerModel = isSpin ? this.spinBowlerModel : this.fastBowlerModel;
     this.keeperModel.setColors(bowl.primary, bowl.secondary);
     this.fielders.forEach((f) => f.model.setColors(bowl.primary, bowl.secondary));
   }
@@ -408,6 +424,7 @@ export class MatchEngine {
       this.match.fieldPreset = traps[this.match.legalBalls % traps.length];
     }
 
+    this.selectedBowlerType = this._currentBowlerType();
     this._syncTeamColors();
     this.applyFieldPreset(this.match.fieldPreset, this._currentStrikerHand());
     this._resetActorsToCrease();
@@ -430,7 +447,6 @@ export class MatchEngine {
     this.ball.hitByBat = false;
     this.ball.thrownByFielder = false;
 
-    this.selectedBowlerType = this._currentBowlerType();
     if (!this.match.userIsBatting) {
       // Player is bowling: interactive pitch aim!
       this.state = 'BOWLING_AIM';
@@ -1179,27 +1195,19 @@ export class MatchEngine {
     } else if (this.state === 'BOWLER_RUNUP') {
       this._updateCreaseMovement(dt);
       this._updateAimArrow();
-      this.runupProgress += dt * 1.45;
-      const zPos = BOWLER_CREASE_Z - 6.0 + Math.min(1, this.runupProgress) * 5.9;
-      this.bowlerModel.root.position.set(-0.45, 0, zPos);
-      // Animated athletic run-up stride & distinct Fast vs Spin bowling action!
       const isSpin = this.selectedBowlerType === 'offspin' || this.selectedBowlerType === 'legspin';
-      const p = this.runupProgress * (isSpin ? 9 : 14);
-      this.bowlerModel.leftLeg.rotation.x = Math.sin(p) * (isSpin ? 0.45 : 0.72);
-      this.bowlerModel.rightLeg.rotation.x = -Math.sin(p) * (isSpin ? 0.45 : 0.72);
-      this.bowlerModel.leftKnee.rotation.x = Math.max(0, -Math.sin(p) * 0.55);
-      this.bowlerModel.rightKnee.rotation.x = Math.max(0, Math.sin(p) * 0.55);
-      if (this.runupProgress > 0.68) {
-        const rel = (this.runupProgress - 0.68) / 0.32;
-        this.bowlerModel.hips.rotation.y = (1 - rel) * 0.45;
-        this.bowlerModel.rightArm.rotation.x = -rel * Math.PI * (isSpin ? 1.45 : 1.95);
-        this.bowlerModel.rightElbow.rotation.x = isSpin ? -0.35 : -0.12;
-        this.bowlerModel.leftArm.rotation.x = -0.8 + rel * 1.1;
+      this.runupProgress += dt * (isSpin ? 1.25 : 1.52);
+      const startDist = isSpin ? 3.8 : 6.4;
+      const zPos = BOWLER_CREASE_Z - startDist + Math.min(1, this.runupProgress) * (startDist - 0.1);
+      this.bowlerModel.root.position.set(-0.45, 0, zPos);
+
+      // Dedicated Role-Specific Bowling Skeletal Animation (Fast pace vs Spin!)
+      if (isSpin) {
+        updateSpinBowlerAnimation(this.bowlerModel, this.runupProgress, this.elapsed);
       } else {
-        this.bowlerModel.rightArm.rotation.x = -Math.sin(p) * 0.5;
-        this.bowlerModel.leftArm.rotation.x = Math.sin(p) * 0.5;
+        updateFastBowlerAnimation(this.bowlerModel, this.runupProgress, this.elapsed);
       }
-      this.ballMesh.position.set(-0.45, 1.5 + (this.runupProgress > 0.7 ? 0.55 : 0), zPos + 0.22);
+      this.ballMesh.position.set(-0.45, 1.52 + (this.runupProgress > 0.68 ? 0.56 : 0), zPos + 0.22);
 
       if (this.runupProgress >= 1.0) {
         // Release delivery!
@@ -1476,50 +1484,20 @@ export class MatchEngine {
   }
 
   _updateCharacterAnimations(dt) {
-    // Full-body blended biomechanical batting animation (idle / backlift / 7 unique shots / recovery)!
+    // Full-body blended biomechanical batting animation + two-hand bat grip solver + facial blink!
     if (!this.running.active) {
       this.battingAnim.update(dt, this.elapsed, this.batsmanModel, this.batsmanX, STRIKER_CREASE_Z - 0.1, this._currentStrikerHand());
+      solveBatHandAttachment(this.batsmanModel, this._currentStrikerHand());
     }
+    updateFacialAnimation(this.batsmanModel, dt);
+    updateFacialAnimation(this.nonStrikerModel, dt);
+    updateFacialAnimation(this.keeperModel, dt);
+    updateFacialAnimation(this.umpireModel, dt);
 
-    // Fielder sprint / dive / overhead catch / wicket celebration animations
+    // Role-specific natural walking/sprinting/diving/catching/celebrating animation for fielders!
+    const isWktCeleb = this.celebrationType === 'wicket' && this.celebrationTimer > 0;
     this.fielders.forEach((f, idx) => {
-      const isCatcher = this.celebrationType === 'wicket' && this.celebrationTimer > 0 && idx === this.catchFielderIdx;
-      const isCelebrating = this.celebrationType === 'wicket' && this.celebrationTimer > 0;
-      const hop = isCelebrating ? Math.abs(Math.sin(this.elapsed * 9 + idx)) * 0.28 : 0;
-      f.model.root.position.set(f.x, f.diving > 0 ? -0.25 : hop, f.z);
-      f.model.root.rotation.y = f.facing;
-      if (f.diving > 0) {
-        f.model.hips.rotation.x = 1.25;
-        f.model.leftArm.rotation.x = -1.6;
-        f.model.rightArm.rotation.x = -1.6;
-      } else if (isCatcher) {
-        // Overhead celebration arms raised high holding the catch!
-        f.model.hips.rotation.x = -0.08;
-        f.model.leftArm.rotation.set(-2.6, 0, 0.25);
-        f.model.rightArm.rotation.set(-2.6, 0, -0.25);
-      } else if (isCelebrating) {
-        f.model.hips.rotation.x = 0;
-        f.model.rightArm.rotation.set(-2.2 + Math.sin(this.elapsed * 11 + idx) * 0.35, 0, -0.2);
-        f.model.leftArm.rotation.set(0.1, 0, 0.2);
-      } else if (f.moving) {
-        f.model.hips.rotation.x = 0.18;
-        f.model.leftLeg.rotation.x = Math.sin(f.runPhase) * 0.72;
-        f.model.rightLeg.rotation.x = -Math.sin(f.runPhase) * 0.72;
-        f.model.leftKnee.rotation.x = Math.max(0.08, -Math.sin(f.runPhase) * 0.65);
-        f.model.rightKnee.rotation.x = Math.max(0.08, Math.sin(f.runPhase) * 0.65);
-        f.model.leftArm.rotation.x = -Math.sin(f.runPhase) * 0.62;
-        f.model.rightArm.rotation.x = Math.sin(f.runPhase) * 0.62;
-        f.model.leftElbow.rotation.x = -0.85;
-        f.model.rightElbow.rotation.x = -0.85;
-      } else {
-        f.model.hips.rotation.x = 0;
-        f.model.leftLeg.rotation.x = 0;
-        f.model.rightLeg.rotation.x = 0;
-        f.model.leftKnee.rotation.x = 0.06;
-        f.model.rightKnee.rotation.x = 0.06;
-        f.model.leftElbow.rotation.x = -0.18;
-        f.model.rightElbow.rotation.x = -0.18;
-      }
+      updateFielderMotion(f, this.elapsed, dt, isWktCeleb && idx === this.catchFielderIdx, isWktCeleb);
     });
 
     // Umpire animated signals!
