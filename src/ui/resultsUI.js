@@ -1,7 +1,7 @@
 // Coin Toss, Innings Break Summary, and Match Result / Trophy Celebration Screens
 
 import { TEAMS } from '../data/constants.js';
-import { addXPAndCoins, persistSave } from '../data/storage.js';
+import { addXPAndCoins, persistSave, getAllTeams, evaluateAchievements } from '../data/storage.js';
 
 export class ResultsUI {
   constructor(rootEl, app) {
@@ -15,8 +15,9 @@ export class ResultsUI {
 
   showCoinToss(matchConfig) {
     this.root.classList.remove('hidden');
-    const userTeam = TEAMS.find((t) => t.id === matchConfig.userTeamId);
-    const oppTeam = TEAMS.find((t) => t.id === matchConfig.oppTeamId);
+    const allTeams = getAllTeams(this.app.save, TEAMS);
+    const userTeam = allTeams.find((t) => t.id === matchConfig.userTeamId) || allTeams[0];
+    const oppTeam = allTeams.find((t) => t.id === matchConfig.oppTeamId) || allTeams[1];
 
     this.root.innerHTML = `
       <div class="modal-overlay">
@@ -154,6 +155,10 @@ export class ResultsUI {
       }
     }
     persistSave(save);
+    const newBadges = evaluateAchievements(save);
+    const badgeLine = newBadges.length
+      ? `<div style="color:var(--gold); font-weight:800; font-size:13px">🏅 Unlocked: ${newBadges.map((b) => `${b.icon} ${b.title}`).join(', ')}</div>`
+      : '';
 
     const topBats = (res.batStats || []).filter((b) => b.balls > 0).slice(0, 4);
 
@@ -167,6 +172,7 @@ export class ResultsUI {
           </h2>
           <div style="font-weight:700; color:#e2e8f0; font-size:15px">${res.marginText}</div>
           <div style="color:var(--emerald); font-weight:800; font-size:14px">${rewardText}</div>
+          ${badgeLine}
 
           <div class="stats-grid" style="margin-top:4px">
             <div class="stat-tile"><strong>${res.score}</strong><span>Score</span></div>

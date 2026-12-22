@@ -1,7 +1,7 @@
 // Main Menu & All Mode Selection Screens (Play Now, Career, Tournament, Practice, Rage, Settings, Profile)
 
 import { TEAMS, VENUES, CAREER_LEVELS, RAGE_CHALLENGES, DIFFICULTY_LEVELS } from '../data/constants.js';
-import { persistSave, resetSave } from '../data/storage.js';
+import { persistSave, resetSave, getAllTeams, getRankings, ACHIEVEMENTS } from '../data/storage.js';
 
 export class MenuUI {
   constructor(rootEl, app) {
@@ -34,6 +34,7 @@ export class MenuUI {
           </button>
           <div class="top-actions">
             <div class="currency-badge">🪙 ${save.profile.coins}</div>
+            <button class="icon-btn" id="btn-squad">👕 Squad</button>
             <button class="icon-btn" id="btn-settings">⚙ Settings</button>
           </div>
         </div>
@@ -81,14 +82,16 @@ export class MenuUI {
     this._bind('#btn-tournament', () => this.showTournament());
     this._bind('#btn-practice', () => this.showPractice());
     this._bind('#btn-rage', () => this.showRage());
+    this._bind('#btn-squad', () => this.showSquad('team'));
     this._bind('#btn-settings', () => this.showSettings());
     this._bind('#btn-profile', () => this.showProfile());
   }
 
   showQuickMatch() {
     const save = this.app.save;
-    let userTeamId = save.profile.favoriteTeam || TEAMS[0].id;
-    let oppTeamId = TEAMS.find((t) => t.id !== userTeamId)?.id || TEAMS[1].id;
+    const allTeams = getAllTeams(save, TEAMS);
+    let userTeamId = save.profile.favoriteTeam || allTeams[0].id;
+    let oppTeamId = allTeams.find((t) => t.id !== userTeamId)?.id || allTeams[1].id;
     let overs = 2;
     let timeOfDay = save.settings.timeOfDay || 'night';
     let venueId = 'world';
@@ -106,13 +109,13 @@ export class MenuUI {
               <div class="field-group">
                 <label>Your Team</label>
                 <select id="qm-user-team">
-                  ${TEAMS.map((t) => `<option value="${t.id}" ${t.id === userTeamId ? 'selected' : ''}>${t.name} (${t.rating})</option>`).join('')}
+                  ${allTeams.map((t) => `<option value="${t.id}" ${t.id === userTeamId ? 'selected' : ''}>${escapeHtml(t.name)} (${t.rating})</option>`).join('')}
                 </select>
               </div>
               <div class="field-group">
                 <label>Opponent</label>
                 <select id="qm-opp-team">
-                  ${TEAMS.map((t) => `<option value="${t.id}" ${t.id === oppTeamId ? 'selected' : ''}>${t.name} (${t.rating})</option>`).join('')}
+                  ${allTeams.map((t) => `<option value="${t.id}" ${t.id === oppTeamId ? 'selected' : ''}>${escapeHtml(t.name)} (${t.rating})</option>`).join('')}
                 </select>
               </div>
               <div class="field-group">
@@ -504,6 +507,12 @@ export class MenuUI {
               ${['day', 'dusk', 'night'].map((t) => `<button class="chip-btn ${s.timeOfDay === t ? 'active' : ''}" data-tod="${t}">${t.toUpperCase()}</button>`).join('')}
             </div>
           </div>
+          <div class="field-group">
+            <label>On-Screen Touch Controls</label>
+            <div class="pill-row">
+              ${['auto', 'on', 'off'].map((m) => `<button class="chip-btn ${(s.touchControls || 'auto') === m ? 'active' : ''}" data-touch="${m}">${m.toUpperCase()}</button>`).join('')}
+            </div>
+          </div>
           <div style="display:flex; justify-content:space-between; margin-top:8px">
             <button class="btn-secondary" id="set-reset" style="color:#ff8078">Reset All Progress</button>
             <button class="btn-primary" id="set-done">Save & Back</button>
@@ -531,6 +540,7 @@ export class MenuUI {
       this.showSettings();
     });
     this.root.querySelectorAll('[data-tod]').forEach((b) => b.onclick = () => { s.timeOfDay = b.dataset.tod; sync(); this.showSettings(); });
+    this.root.querySelectorAll('[data-touch]').forEach((b) => b.onclick = () => { s.touchControls = b.dataset.touch; sync(); this.showSettings(); });
     this._bind('#set-reset', () => {
       this.app.save = resetSave();
       this.app.engine.save = this.app.save;
@@ -538,9 +548,187 @@ export class MenuUI {
     });
   }
 
+  showSquad(tab = 'team') {
+    const save = this.app.save;
+    const ct = save.customTeam;
+    const allTeams = getAllTeams(save, TEAMS);
+    const { bats, bowls } = getRankings(allTeams);
+    const xpInLvl = save.profile.xp % 400;
+    const xpPct = Math.round((xpInLvl / 400) * 100);
+
+    let bodyHtml = '';
+    if (tab === 'team') {
+      bodyHtml = `
+        <div class="form-grid" style="align-items:center">
+          <div style="display:flex; flex-direction:column; gap:10px">
+            <div class="field-group">
+              <label>Custom Team Name</label>
+              <input type="text" id="ct-name" maxlength="20" value="${escapeHtml(ct.name)}" />
+            </div>
+            <div class="field-group">
+              <label>Short Code (3 letters)</label>
+              <input type="text" id="ct-short" maxlength="3" value="${escapeHtml(ct.short)}" style="text-transform:uppercase" />
+            </div>
+            <div class="form-grid">
+              <div class="field-group">
+                <label>Jersey Primary</label>
+                <input type="color" id="ct-c1" value="${ct.primary}" style="height:40px; cursor:pointer" />
+              </div>
+              <div class="field-group">
+                <label>Jersey Trim</label>
+                <input type="color" id="ct-c2" value="${ct.secondary}" style="height:40px; cursor:pointer" />
+              </div>
+            </div>
+          </div>
+          <div class="jersey-preview-card">
+            <div class="jersey-swatch" id="ct-swatch" style="background:linear-gradient(155deg, ${ct.primary} 65%, ${ct.secondary} 100%); border-color:${ct.secondary}">
+              <span class="jersey-code" id="ct-code-lbl">${escapeHtml(ct.short)}</span>
+              <strong id="ct-num-lbl">18</strong>
+            </div>
+            <div style="font-size:12px; color:#cbd5e1; margin-top:6px">Live Custom Kit Preview</div>
+            <button class="chip-btn active" id="ct-use-fav" style="margin-top:6px">Set as My Active Team</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label>Starting XI (Click Hand to Toggle RHB / LHB)</label>
+          <table class="score-table">
+            <thead><tr><th>#</th><th>Player</th><th>Role</th><th>Hand</th><th>Rating</th></tr></thead>
+            <tbody>
+              ${ct.players.map((p, i) => `
+                <tr>
+                  <td>${i + 1}</td>
+                  <td><input type="text" class="sq-name-in" data-idx="${i}" value="${escapeHtml(p.name)}" maxlength="18" style="padding:4px 8px; font-size:12px; width:145px" /></td>
+                  <td style="text-transform:uppercase; color:var(--muted); font-size:11px">${p.role}${p.bowlType ? ` · ${p.bowlType}` : ''}</td>
+                  <td><button class="chip-btn" data-hand="${i}" style="padding:3px 9px; font-size:11px">${p.hand}HB</button></td>
+                  <td style="color:var(--gold); font-weight:800">${p.skill}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <button class="btn-primary" id="ct-save">Save Custom Team & Jersey</button>
+      `;
+    } else if (tab === 'rankings') {
+      bodyHtml = `
+        <div class="form-grid">
+          <div>
+            <h3 style="color:var(--gold); font-family:var(--font-display); font-size:20px; margin-bottom:6px">🏏 TOP 10 BATTERS</h3>
+            <table class="score-table">
+              <thead><tr><th>#</th><th>Player</th><th>Team</th><th>Pts</th></tr></thead>
+              <tbody>
+                ${bats.map((b, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(b.name)}</td><td style="color:var(--muted)">${b.team}</td><td style="color:var(--gold);font-weight:800">${b.rating}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div>
+            <h3 style="color:var(--sky); font-family:var(--font-display); font-size:20px; margin-bottom:6px">🎯 TOP 10 BOWLERS</h3>
+            <table class="score-table">
+              <thead><tr><th>#</th><th>Player</th><th>Team</th><th>Pts</th></tr></thead>
+              <tbody>
+                ${bowls.map((b, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(b.name)}</td><td style="color:var(--muted)">${b.team}</td><td style="color:var(--sky);font-weight:800">${b.rating}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    } else {
+      const unlockedCount = Object.values(save.achievements || {}).filter(Boolean).length;
+      bodyHtml = `
+        <div class="level-card">
+          <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:800">
+            <span>PLAYER LEVEL ${save.profile.level}</span>
+            <span style="color:var(--gold)">${xpInLvl} / 400 XP</span>
+          </div>
+          <div class="xp-bar"><div class="xp-fill" style="width:${xpPct}%"></div></div>
+          <div style="font-size:12px; color:#94a3b8">${unlockedCount}/${ACHIEVEMENTS.length} Achievements Unlocked</div>
+        </div>
+        <div class="cards-grid">
+          ${ACHIEVEMENTS.map((a) => {
+            const done = !!save.achievements?.[a.id] || a.check(save);
+            return `
+              <div class="level-card ${done ? '' : 'locked'}">
+                <div class="level-badge ${done ? 'done' : ''}">${done ? 'UNLOCKED ✓' : a.prog(save)}</div>
+                <h3>${a.icon} ${a.title}</h3>
+                <p>${a.desc}</p>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    this.root.innerHTML = `
+      <div class="modal-overlay">
+        <div class="panel-card">
+          <div class="panel-header">
+            <h2>Squad & Team Management</h2>
+            <button class="close-btn" id="btn-close">✕</button>
+          </div>
+          <div class="pill-row">
+            <button class="chip-btn ${tab === 'team' ? 'active' : ''}" id="tab-team">👕 Custom Team & XI</button>
+            <button class="chip-btn ${tab === 'rankings' ? 'active' : ''}" id="tab-rank">🏆 Rankings</button>
+            <button class="chip-btn ${tab === 'ach' ? 'active' : ''}" id="tab-ach">🎖 Achievements</button>
+          </div>
+          ${bodyHtml}
+        </div>
+      </div>
+    `;
+
+    this._bind('#btn-close', () => this.showHome());
+    this._bind('#tab-team', () => this.showSquad('team'));
+    this._bind('#tab-rank', () => this.showSquad('rankings'));
+    this._bind('#tab-ach', () => this.showSquad('ach'));
+
+    if (tab === 'team') {
+      const c1 = this.root.querySelector('#ct-c1');
+      const c2 = this.root.querySelector('#ct-c2');
+      const sh = this.root.querySelector('#ct-short');
+      const sw = this.root.querySelector('#ct-swatch');
+      const lbl = this.root.querySelector('#ct-code-lbl');
+      const updatePreview = () => {
+        sw.style.background = `linear-gradient(155deg, ${c1.value} 65%, ${c2.value} 100%)`;
+        sw.style.borderColor = c2.value;
+        lbl.textContent = (sh.value || 'RGX').toUpperCase().slice(0, 3);
+      };
+      c1.oninput = updatePreview;
+      c2.oninput = updatePreview;
+      sh.oninput = updatePreview;
+
+      this.root.querySelectorAll('[data-hand]').forEach((b) => {
+        b.onclick = () => {
+          const idx = Number(b.dataset.hand);
+          ct.players[idx].hand = ct.players[idx].hand === 'L' ? 'R' : 'L';
+          persistSave(save);
+          this.showSquad('team');
+        };
+      });
+      this._bind('#ct-use-fav', () => {
+        save.profile.favoriteTeam = 'custom';
+        persistSave(save);
+        this.app.sound.playUI('select');
+        this.showSquad('team');
+      });
+      this._bind('#ct-save', () => {
+        ct.name = this.root.querySelector('#ct-name').value.trim() || 'Rage XI Custom';
+        ct.short = (sh.value.trim() || 'RGX').toUpperCase().slice(0, 3);
+        ct.primary = c1.value;
+        ct.secondary = c2.value;
+        this.root.querySelectorAll('.sq-name-in').forEach((inp) => {
+          const i = Number(inp.dataset.idx);
+          if (inp.value.trim()) ct.players[i].name = inp.value.trim();
+        });
+        save.profile.favoriteTeam = 'custom';
+        persistSave(save);
+        this.app.sound.playUI('win');
+        this.showHome();
+      });
+    }
+  }
+
   showProfile() {
     const p = this.app.save.profile;
     const st = p.stats;
+    const allTeams = getAllTeams(this.app.save, TEAMS);
     this.root.innerHTML = `
       <div class="modal-overlay">
         <div class="panel-card narrow">
@@ -556,7 +744,7 @@ export class MenuUI {
             <div class="field-group">
               <label>Favorite Team</label>
               <select id="prof-team">
-                ${TEAMS.map((t) => `<option value="${t.id}" ${t.id === p.favoriteTeam ? 'selected' : ''}>${t.name}</option>`).join('')}
+                ${allTeams.map((t) => `<option value="${t.id}" ${t.id === p.favoriteTeam ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
               </select>
             </div>
           </div>

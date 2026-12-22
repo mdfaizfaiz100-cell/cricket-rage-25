@@ -35,6 +35,7 @@ import {
   computeThrowToStumps
 } from './ai.js';
 import { BattingAnimator } from './battingAnimator.js';
+import { getAllTeams } from '../data/storage.js';
 
 export class MatchEngine {
   constructor(deps) {
@@ -179,8 +180,9 @@ export class MatchEngine {
 
   startMatch(config) {
     // config: { mode, userTeamId, oppTeamId, overs, venueId, timeOfDay, userBatsFirst, difficulty, target, wickets, maxBalls, careerLevel, rageChallenge, practiceRole, tournamentRound, fieldPreset }
-    const userTeam = TEAMS.find((t) => t.id === config.userTeamId) || TEAMS[0];
-    const oppTeam = TEAMS.find((t) => t.id === config.oppTeamId) || TEAMS[1];
+    const allTeams = getAllTeams(this.save, TEAMS);
+    const userTeam = allTeams.find((t) => t.id === config.userTeamId) || allTeams[0];
+    const oppTeam = allTeams.find((t) => t.id === config.oppTeamId) || allTeams[1];
     const venueId = config.venueId || 'world';
     const timeOfDay = config.timeOfDay || this.save.settings.timeOfDay || 'night';
     const venue = VENUES[venueId] || VENUES.world;
@@ -414,6 +416,9 @@ export class MatchEngine {
     this.shotAnimTime = 0;
     this.isLoftHit = false;
     this.isReplaying = false;
+    this.celebrationTimer = 0;
+    this.celebrationType = null; // 'wicket' | 'six' | null
+    this.catchFielderIdx = -1;
     this.running.active = false;
     this.running.runsCompleted = 0;
     this.running.progress = 0;
@@ -822,6 +827,8 @@ export class MatchEngine {
           this.sound.playCheer('high', 2.6);
           this.stadium.triggerCrowdCheer(1.4);
           this.cameraCtrl.setMode('wicket');
+          this.celebrationType = 'wicket';
+          this.celebrationTimer = 2.4;
           this.sound.announce(outcome.wicketType === 'bowled' ? 'Bowled him! Out!' : outcome.wicketType === 'runout' ? 'Run out!' : 'Caught! Out!');
 
           // Bring next batsman!
@@ -845,6 +852,8 @@ export class MatchEngine {
           this.stadium.spawnFireworks(new THREE.Vector3(this.ball.x * 0.4, 15, this.ball.z * 0.4), 3);
           this.cameraCtrl.setMode('replay');
           this.isReplaying = true;
+          this.celebrationType = 'six';
+          this.celebrationTimer = 2.4;
           this.sound.announce('SIX! What a massive hit!');
         } else if (outcome.runs === 4) {
           bat.fours += 1;
@@ -1124,8 +1133,9 @@ export class MatchEngine {
       this.umpireSignalTimer -= dt;
     }
 
-    this.strikerStumps.update(dt);
-    this.stadium.update(dt, this.elapsed);
+    this.strikerStumps.update(this.isReplaying ? dt * 0.42 : dt);
+    this.stadium.update(this.isReplaying ? dt * 0.55 : dt, this.elapsed);
+    if (this.celebrationTimer > 0) this.celebrationTimer -= dt;
 
     if (this.trophyMesh.visible) {
       this.trophyMesh.rotation.y += dt * 1.1;
@@ -1349,6 +1359,9 @@ export class MatchEngine {
           const fEvt = updateFieldersAI(this.fielders, this.ball, dt, this.match.venue.boundaryRadius);
           if (fEvt?.event === 'caught') {
             resolved = true;
+            this.catchFielderIdx = fEvt.fielderIdx;
+            this.celebrationType = 'wicket';
+            this.celebrationTimer = 2.4;
             this._recordBallResult({
               runs: 0,
               isWicket: true,
@@ -1466,12 +1479,26 @@ export class MatchEngine {
       this.battingAnim.update(dt, this.elapsed, this.batsmanModel, this.batsmanX, STRIKER_CREASE_Z - 0.1, this._currentStrikerHand());
     }
 
-    // Fielder sprint / dive animations
-    this.fielders.forEach((f) => {
-      f.model.root.position.set(f.x, f.diving > 0 ? -0.25 : 0, f.z);
+    // Fielder sprint / dive / overhead catch / wicket celebration animations
+    this.fielders.forEach((f, idx) => {
+      const isCatcher = this.celebrationType === 'wicket' && this.celebrationTimer > 0 && idx === this.catchFielderIdx;
+      const isCelebrating = this.celebrationType === 'wicket' && this.celebrationTimer > 0;
+      const hop = isCelebrating ? Math.abs(Math.sin(this.elapsed * 9 + idx)) * 0.28 : 0;
+      f.model.root.position.set(f.x, f.diving > 0 ? -0.25 : hop, f.z);
       f.model.root.rotation.y = f.facing;
       if (f.diving > 0) {
         f.model.hips.rotation.x = 1.25;
+        f.model.leftArm.rotation.x = -1.6;
+        f.model.rightArm.rotation.x = -1.6;
+      } else if (isCatcher) {
+        // Overhead celebration arms raised high holding the catch!
+        f.model.hips.rotation.x = -0.08;
+        f.model.leftArm.rotation.set(-2.6, 0, 0.25);
+        f.model.rightArm.rotation.set(-2.6, 0, -0.25);
+      } else if (isCelebrating) {
+        f.model.hips.rotation.x = 0;
+        f.model.rightArm.rotation.set(-2.2 + Math.sin(this.elapsed * 11 + idx) * 0.35, 0, -0.2);
+        f.model.leftArm.rotation.set(0.1, 0, 0.2);
       } else if (f.moving) {
         f.model.hips.rotation.x = 0.18;
         f.model.leftLeg.rotation.x = Math.sin(f.runPhase) * 0.72;
@@ -1517,10 +1544,19 @@ export class MatchEngine {
       this.umpireModel.rightArm.rotation.set(0, 0, -0.08);
     }
 
-    // Keeper subtle crouch sway tracking ball X while staying clear of center sightline
+    // Keeper crouch sway & appeal arms raised on wicket!
     const keeperBaseX = this._currentStrikerHand() === 'L' ? -0.58 : 0.58;
     this.keeperModel.root.position.x = this.ball.active
       ? Math.max(-1.4, Math.min(1.4, keeperBaseX * 0.4 + this.ball.x * 0.65))
       : keeperBaseX;
+    if (this.celebrationType === 'wicket' && this.celebrationTimer > 0) {
+      this.keeperModel.hips.position.y = 0.90 + Math.abs(Math.sin(this.elapsed * 10)) * 0.2;
+      this.keeperModel.leftArm.rotation.set(-2.5, 0, 0.25);
+      this.keeperModel.rightArm.rotation.set(-2.5, 0, -0.25);
+    } else if (this.celebrationType === 'six' && this.celebrationTimer > 0) {
+      // Bowler & keeper look upward watching the six fly!
+      this.bowlerModel.hips.rotation.x = -0.18;
+      this.bowlerModel.headGroup.rotation.x = -0.35;
+    }
   }
 }
