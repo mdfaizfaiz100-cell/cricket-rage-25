@@ -863,6 +863,8 @@ export class MatchEngine {
           this._showBanner('FOUR!', 'gold', 2.0);
           this.sound.playCheer('high', 2.4);
           this.stadium.triggerCrowdCheer(1.3);
+          this.cameraCtrl.setMode('replay');
+          this.isReplaying = true;
           this.sound.announce('Four runs!');
         } else if (outcome.runs === 0) {
           m.thisOver.push('•');
@@ -919,13 +921,13 @@ export class MatchEngine {
       }
     }
 
-    this.isReplaying = !!(outcome.isWicket || outcome.runs === 6);
-    if (outcome.isWicket) {
+    this.isReplaying = !!(outcome.isWicket || outcome.runs === 6 || outcome.runs === 4);
+    if (outcome.isWicket || outcome.runs === 4) {
       this.cameraCtrl.setMode('replay');
     }
     this._pendingEndCheck = false;
     this.state = 'EVENT_PAUSE';
-    this.stateTimer = outcome.isWicket || outcome.runs === 6 ? 2.4 : outcome.runs === 4 ? 1.8 : 1.35;
+    this.stateTimer = outcome.isWicket || outcome.runs === 6 ? 2.4 : outcome.runs === 4 ? 2.0 : 1.35;
     this.updateJumbotron();
     this.ui.onStateChange && this.ui.onStateChange(this.getHUDState());
   }

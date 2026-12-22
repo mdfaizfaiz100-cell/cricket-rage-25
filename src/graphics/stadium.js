@@ -25,6 +25,8 @@ export class StadiumBuilder {
     this.scene.add(this.lightsGroup);
 
     this.crowdMesh = null;
+    this.crowdHeads = null;
+    this.crowdArms = null;
     this.crowdBase = [];
     this.crowdExcitement = 0;
 
@@ -64,6 +66,8 @@ export class StadiumBuilder {
     while (this.group.children.length) this.group.remove(this.group.children[0]);
     while (this.lightsGroup.children.length) this.lightsGroup.remove(this.lightsGroup.children[0]);
     this.crowdMesh = null;
+    this.crowdHeads = null;
+    this.crowdArms = null;
     this.crowdBase = [];
 
     const R = venue.boundaryRadius;
@@ -446,6 +450,51 @@ export class StadiumBuilder {
     strip.position.y = roofY - 0.35;
     this.group.add(strip);
 
+    // 24 Architectural Radial Roof Steel Support Trusses
+    const trussMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.72, roughness: 0.38 });
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.7, roofOuter - roofInner + 0.8), trussMat);
+      const midR = (roofInner + roofOuter) * 0.5;
+      rib.position.set(Math.sin(a) * midR, roofY - 0.42, Math.cos(a) * midR);
+      rib.rotation.y = a;
+      this.group.add(rib);
+    }
+
+    // Two Shaded Pitch-Side Team Dugouts (home & away)
+    [-1, 1].forEach((side) => {
+      const dug = new THREE.Group();
+      const ang = side * 1.18;
+      dug.position.set(Math.sin(ang) * (R + 4.3), 0, Math.cos(ang) * (R + 4.3));
+      dug.lookAt(0, 0, 0);
+      const shell = new THREE.Mesh(new THREE.BoxGeometry(8.5, 2.6, 2.6), new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.65 }));
+      shell.position.y = 1.3;
+      dug.add(shell);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(8.9, 0.25, 3.3), glassMat);
+      canopy.position.set(0, 2.7, 0.35);
+      dug.add(canopy);
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.5, 0.7), new THREE.MeshStandardMaterial({ color: side > 0 ? '#2563eb' : '#dc2626', roughness: 0.55 }));
+      bench.position.set(0, 0.5, 0.75);
+      dug.add(bench);
+      this.group.add(dug);
+    });
+
+    // Subtle Boundary Pennant Flags around perimeter
+    const flagMat = new THREE.MeshBasicMaterial({ color: '#ffb703', side: THREE.DoubleSide });
+    const poleMatF = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.6 });
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + 0.1;
+      const fx = Math.sin(a) * (R + 3.85);
+      const fz = Math.cos(a) * (R + 3.85);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.6, 6), poleMatF);
+      pole.position.set(fx, 1.3, fz);
+      this.group.add(pole);
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.52), flagMat);
+      flag.position.set(fx + 0.45, 2.35, fz);
+      flag.rotation.y = a;
+      this.group.add(flag);
+    }
+
     const backWall = new THREE.Mesh(
       new THREE.CylinderGeometry(roofOuter + 0.6, roofOuter + 0.6, roofY, 64, 1, true),
       concreteMat
@@ -530,10 +579,19 @@ export class StadiumBuilder {
 
   _buildCrowdInstanced(startR, rows, count, yStart) {
     if (count <= 0) return;
-    // Capsule-like spectator silhouette (head + shoulders!) instead of flat cube!
-    const geo = new THREE.CapsuleGeometry(0.32, 0.78, 3, 6);
-    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
-    const inst = new THREE.InstancedMesh(geo, mat, count);
+    // 3-part individual 3D spectators (jersey torso + skin head + cheering waving arm!) in only 3 GPU draw calls
+    const torsoGeo = new THREE.CylinderGeometry(0.24, 0.30, 0.78, 6);
+    const headGeo = new THREE.SphereGeometry(0.18, 6, 6);
+    const armGeo = new THREE.BoxGeometry(0.14, 0.52, 0.14);
+
+    const torsoMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+    const headMat = new THREE.MeshLambertMaterial({ color: '#d4a373' });
+    const armMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+
+    const torsos = new THREE.InstancedMesh(torsoGeo, torsoMat, count);
+    const heads = new THREE.InstancedMesh(headGeo, headMat, count);
+    const arms = new THREE.InstancedMesh(armGeo, armMat, count);
+
     const colors = [
       new THREE.Color('#ef4444'),
       new THREE.Color('#2563eb'),
@@ -543,6 +601,7 @@ export class StadiumBuilder {
       new THREE.Color('#f97316'),
       new THREE.Color('#8b5cf6')
     ];
+    const skins = [new THREE.Color('#d29a6c'), new THREE.Color('#b57c4f'), new THREE.Color('#e0b08a'), new THREE.Color('#8d5524')];
 
     const dummy = new THREE.Object3D();
     for (let i = 0; i < count; i++) {
@@ -550,17 +609,36 @@ export class StadiumBuilder {
       const angle = (i * 2.39996) % (Math.PI * 2);
       const rad = startR + row * 2.95 + (Math.random() - 0.5) * 0.8;
       const y = yStart + row * 2.6;
-      dummy.position.set(Math.sin(angle) * rad, y, Math.cos(angle) * rad);
+      const x = Math.sin(angle) * rad;
+      const z = Math.cos(angle) * rad;
+      dummy.position.set(x, y, z);
       dummy.lookAt(0, y, 0);
+      dummy.rotation.x = 0; dummy.rotation.z = 0;
+      const rotY = dummy.rotation.y;
       dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-      inst.setColorAt(i, colors[i % colors.length]);
-      this.crowdBase.push({ x: dummy.position.x, y, z: dummy.position.z, rotY: dummy.rotation.y, phase: Math.random() * Math.PI * 2 });
+      torsos.setMatrixAt(i, dummy.matrix);
+      torsos.setColorAt(i, colors[i % colors.length]);
+
+      dummy.position.set(x, y + 0.58, z);
+      dummy.updateMatrix();
+      heads.setMatrixAt(i, dummy.matrix);
+      heads.setColorAt(i, skins[i % skins.length]);
+
+      dummy.position.set(x + Math.cos(rotY) * 0.28, y + 0.28, z - Math.sin(rotY) * 0.28);
+      dummy.updateMatrix();
+      arms.setMatrixAt(i, dummy.matrix);
+      arms.setColorAt(i, colors[i % colors.length]);
+
+      this.crowdBase.push({ x, y, z, rotY, phase: Math.random() * Math.PI * 2 });
     }
-    inst.instanceMatrix.needsUpdate = true;
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    this.group.add(inst);
-    this.crowdMesh = inst;
+    [torsos, heads, arms].forEach((m) => {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      this.group.add(m);
+    });
+    this.crowdMesh = torsos;
+    this.crowdHeads = heads;
+    this.crowdArms = arms;
   }
 
   triggerCrowdCheer(intensity = 1.0) {
@@ -669,9 +747,10 @@ export class StadiumBuilder {
     if (this.crowdMesh && this.crowdBase.length) {
       const excite = this.crowdExcitement;
       if (excite > 0.02 || Math.floor(elapsed * 20) % 2 === 0) {
-        const amp = 0.06 + excite * 0.62;
-        const speed = 3.2 + excite * 6.8;
+        const amp = 0.05 + excite * 0.58;
+        const speed = 3.4 + excite * 6.6;
         const dummy = new THREE.Object3D();
+        dummy.rotation.order = 'YXZ';
         const step = excite > 0.1 ? 1 : 4;
         for (let i = 0; i < this.crowdBase.length; i += step) {
           const b = this.crowdBase[i];
@@ -680,8 +759,27 @@ export class StadiumBuilder {
           dummy.rotation.set(0, b.rotY, 0);
           dummy.updateMatrix();
           this.crowdMesh.setMatrixAt(i, dummy.matrix);
+
+          if (this.crowdHeads) {
+            dummy.position.set(b.x, b.y + 0.58 + bounce, b.z);
+            dummy.updateMatrix();
+            this.crowdHeads.setMatrixAt(i, dummy.matrix);
+          }
+          if (this.crowdArms) {
+            const wave = Math.sin(elapsed * (speed + 2.5) + b.phase) * (0.2 + excite * 0.65);
+            dummy.position.set(
+              b.x + Math.cos(b.rotY) * 0.28,
+              b.y + 0.28 + bounce + Math.max(0, excite * 0.36),
+              b.z - Math.sin(b.rotY) * 0.28
+            );
+            dummy.rotation.set(wave, b.rotY, 0);
+            dummy.updateMatrix();
+            this.crowdArms.setMatrixAt(i, dummy.matrix);
+          }
         }
         this.crowdMesh.instanceMatrix.needsUpdate = true;
+        if (this.crowdHeads) this.crowdHeads.instanceMatrix.needsUpdate = true;
+        if (this.crowdArms) this.crowdArms.instanceMatrix.needsUpdate = true;
       }
       this.crowdExcitement = Math.max(0, this.crowdExcitement - dt * 0.50);
     }

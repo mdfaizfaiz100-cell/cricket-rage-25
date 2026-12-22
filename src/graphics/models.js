@@ -314,6 +314,21 @@ export function createPlayerModel(options = {}) {
       vbar.position.set(gx, 0.122, 0.162);
       headGroup.add(vbar);
     });
+
+    // Protective padded ear guards & chin strap for authentic pro helmet profile!
+    [-0.132, 0.132].forEach((ex) => {
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.115, 0.095), helmetMat);
+      guard.position.set(ex, 0.118, 0.015);
+      guard.castShadow = true;
+      headGroup.add(guard);
+    });
+    const strap = new THREE.Mesh(
+      new THREE.TorusGeometry(0.102, 0.0085, 6, 16, Math.PI * 0.9),
+      new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.85 })
+    );
+    strap.rotation.z = Math.PI * 1.05;
+    strap.position.set(0, 0.088, 0.055);
+    headGroup.add(strap);
   } else if (isUmpire) {
     // Classic wide-brimmed international umpire hat
     const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.29, 0.026, 20), new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.85 }));
